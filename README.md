@@ -353,6 +353,11 @@ data are removed afterward. Outputs include the plan, filter source, plotting
 script, and a metadata manifest; `COMPLETE` is written only after success.
 Rendering and numerical agreement still require validation on PACE.
 
+For a direct one-timestep comparison of definition-based stress and energy
+transfer against NGM4/P2/P3 at every figure-analysis width, see
+[STRESS_SNAPSHOT_AUDIT.md](STRESS_SNAPSHOT_AUDIT.md). It includes field/error PNGs,
+full arrays, instantaneous scores, and a derivative-convention sensitivity check.
+
 ### Reuse after consolidation
 
 `--reuse-runs` remains available for completed fits with the **same pinned
