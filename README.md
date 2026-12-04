@@ -375,6 +375,11 @@ compatibility alone does not establish identical fitted coefficients.
 
 ## 6. Monitor and preserve results
 
+For the experimental NGM2/NGM4 a posteriori integration design and a PACE-only
+analytic Dedalus operator check, see
+[DEDALUS_A_POSTERIORI.md](DEDALUS_A_POSTERIORI.md). The operator prototype does
+not yet provide a complete LES driver or a validated wall-filter treatment.
+
 Monitor with `squeue -u "$USER"` and inspect job logs afterward. On failure, read
 the traceback or Slurm resource error before resubmitting; partial notebook
 output does not establish successful recovery. Keep simulation configuration

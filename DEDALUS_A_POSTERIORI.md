@@ -4,6 +4,146 @@ This is an implementation design based on the current solver, archived models,
 the repository paper (Sections 3.2-3.4), and Dedalus v3 documentation. It is not a
 validated LES implementation. No scientific programs were run locally.
 
+## NGM2/NGM4 exploration: concrete first implementation
+
+The prescribed models can be added to this Dedalus formulation as live symbolic
+RHS expressions. The repository now includes `dedalus/ngm_closures.py`, an
+experimental builder of stress components, buoyancy flux, their negative
+divergences, and Pi diagnostics. It supports independent `none`, `ngm2`, and
+`ngm4` choices for momentum and buoyancy. It does not modify the production DNS,
+initialize a coarse state, implement a wall filter, or launch an LES.
+
+The first executable step is an operator check on PACE, from the repository root:
+
+```bash
+sbatch slurm/verify_ngm_operators.sbatch
+```
+
+It uses `dedalus3`, not the SPIDER environment, and saves a unique directory under
+`/storage/scratch1/2/ashelestov3/ngm-verification/`. The check constructs analytic
+divergence-free, impermeable, stress-free velocity and fixed-wall buoyancy on a
+32-by-32 Fourier/Chebyshev grid. Closed-form derivatives through third order
+independently check all stress/flux components, negative divergences, mixed
+Hessian multiplicity, and transfer signs. Reusing the same expressions after
+changing the velocity tests that they track live fields. Coupled, uncoupled,
+and zero-closure cases are included. This checks operators, not RK integration,
+LES stability, wall-filter commutation, or agreement with filtered DNS.
+
+For a new driver alongside `dedalus/paper-test/rayleigh_benard.py`, make the parent
+`dedalus/` directory importable and insert the builder before creating the IVP:
+
+```python
+from ngm_closures import build_ngm
+
+sgs = build_ngm(d3, coords, u, b, ex, ez, delta=physical_delta,
+                stress_model='ngm4', scalar_model='ngm4')
+sgs_force = sgs['sgs_force']
+sgs_scalar_force = sgs['sgs_scalar_force']
+
+problem = d3.IVP([p, b, u, tau_p, tau_b1, tau_b2, tau_u1, tau_u2],
+                 namespace=locals())
+problem.add_equation('trace(grad_u) + tau_p = 0')
+problem.add_equation('dt(b) - kappa*div(grad_b) + lift(tau_b2) = -u@grad(b) + sgs_scalar_force')
+problem.add_equation('dt(u) - nu*div(grad_u) + grad(p) - b*ez + lift(tau_u2) = -u@grad(u) + sgs_force')
+# Retain the pressure gauge and the existing boundary constraints for the pilot;
+# their compatibility with the selected wall-filter model still needs review.
+# Add sgs entries as analysis tasks after creating the solver/file handler.
+```
+
+This preserves the existing implicit viscous operator and evaluates SGS terms
+explicitly on evolving fields. Inserting third spatial derivatives through the
+NGM4 force into a bounded-domain RHS does not establish a well-posed or stable
+continuous closure. Operator checks must precede controlled short runs; retaining
+the original numerical tau fields is not a proof of a suitable NGM4 wall treatment.
+
+### Suggested pilot matrix
+
+Use the existing physical width `Delta = 0.03712011342456736` (the archived
+`Delta/ell_i=0.4` point) for the first pilot. Keep Delta fixed in physical units
+when changing the LES grid; its old `Delta/dx_DNS = 38.010996...` is not the LES
+grid-spacing ratio. A 512-by-256 grid, followed by 1024-by-512 at the same Delta,
+is a candidate resolution pair to test, not an established resolved LES grid.
+Retain Lx=4, Lz=1, Ra=1e8, Pr=1 and identical initial resolved states.
+
+| Run | Momentum SGS | Buoyancy SGS | Purpose |
+| --- | --- | --- | --- |
+| Coarse baseline | none | none | Error from coarse representation alone |
+| NGM2 | NGM2 | NGM2 | Coupled second-order Gaussian expansion |
+| NGM4 | NGM4 | NGM4 | Coupled fourth-order Gaussian expansion |
+| Momentum ablations | NGM2 or NGM4 | none | Isolate momentum feedback |
+| Scalar ablations | none | NGM2 or NGM4 | Isolate buoyancy feedback |
+
+Each row evolves its own trajectory. Adding SGS to the existing fully resolved
+DNS can test code plumbing, but changes the DNS equations and is not the intended
+coarse-grid a posteriori experiment. Keep a separate, unmodified DNS continuation
+as the reference. Start with the first three runs, then use the ablations if the
+coupled result deteriorates. No discovered P models are needed for this pilot.
+
+Before these runs, implement a shared initializer that records the DNS checkpoint,
+write index and physical time; applies a declared boundary-compatible filter;
+projects onto the chosen Fourier/Chebyshev space while enforcing incompressibility
+and the velocity boundary constraints; and handles the homogeneous buoyancy
+fluctuation `b-(1-z)` separately from the fixed conductive profile. Reconstruct
+pressure through the constraints. Save one common initial state for all three
+models. A resolution change through `load_state` or interpolation alone is not
+evidence that this full initialization protocol has been performed. The same
+filter/projection must be applied to synchronized DNS reference outputs.
+
+Use the archived edge-padded/interior-only comparisons as an algebra check, not
+as the definition of a full-domain wall filter. A boundary-compatible reference
+will be a new, explicitly documented experiment. If a distance-dependent Delta,
+wall damping, clipping, or eddy viscosity is added later, label that as a modified
+model and retain the original pilot separately.
+
+### Two convection-specific consequences
+
+For a smooth exactly incompressible 2D velocity, the isotropic NGM2 formula gives
+`Pi_u = -S:tau_NGM2 = 0` pointwise. For example, write the velocity-gradient
+matrix as `[[a,b],[c,-a]]`, form its Gram matrix, and contract with its symmetric
+part: the terms cancel. This is an algebraic identity, not an expected result
+for buoyancy flux. It is included in the analytic check. Therefore NGM2 must not
+be assumed to supply a conventional dissipative SGS energy sink. Numerical
+divergence and projection errors can break that cancellation; report them.
+
+At a flat wall, impermeability implies `w=0` and `d_x w=0`, but does **not** imply
+`d_z w=0`. Fixed wall buoyancy implies `d_x b=0`, but does not set `d_z b=0`.
+The NGM2 scalar model consequently gives
+`phi_z = Delta^2/12 * (d_z w)(d_z b)` at the wall, potentially nonzero.
+NGM4 adds further contributions. Do not silently set modeled wall heat flux to
+zero or omit it from Nusselt diagnostics. For unit height and unit buoyancy drop,
+the total vertical heat flux is `J_z = w*b + phi_z - kappa*d_z b`, and its
+horizontal/time mean divided by kappa is the corresponding Nu.
+
+Record the SGS mechanical boundary work as well:
+`d<E>/dt = <b*w> - nu<|grad u|^2> - <Pi_u> - surface(u_i*tau_ij*n_j)/volume`,
+under the ideal impermeable stress-free conditions that remove the other
+mechanical boundary fluxes. Include discrete tau/constraint residuals when
+auditing the numerical balance. The full stress can remain in the momentum
+equation; do not remove its trace in just one member of a comparison.
+
+### Driver work still needed before interpreting a posteriori results
+
+- Replace hard-coded paths/grid/time controls with a per-run configuration and
+  immutable manifest: model choices, Delta, initializer, sources, environment,
+  resolution, dealiasing, timestep, and any wall modifications.
+- Set a meaningful duration and output cadence. Current production overrides
+  its advertised stop time with only 100 fixed steps, total time 0.0024039.
+- Test timestep caps and successive halvings. The advective CFL object is
+  currently unused in production, and activating it alone would not control
+  the SGS derivatives. Failure under an explicit model must be preserved and
+  investigated, not silently repaired with extra dissipation.
+- Use dealias=2 initially for cubic transfer/budget diagnostics, or verify a
+  quadrature-equivalent evaluation; quadratic RHS terms alone have a lower
+  padding requirement. Check the actual projected energy budget.
+- Compare early-time projected fields and later-time Nu, kinetic energy,
+  spectra/profiles, dissipation, divergence, SGS transfer and budget residuals.
+  Save full restart state independently for each model and retain failure logs.
+
+The builder and verification script passed static Python compilation and
+whitespace review only. The analytic check and any solver integration remain
+unexecuted until run on PACE. A passing analytic check is a prerequisite, not
+a completed a posteriori validation.
+
 ## What must evolve
 
 The production solver is `dedalus/paper-test/rayleigh_benard.py`. It evolves
