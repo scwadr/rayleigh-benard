@@ -16,6 +16,14 @@ raw fields onto a uniform vertical grid first. The notebooks also differ in
 libraries, stress/pressure treatment, and diagnostics, so they are not a
 controlled comparison of interpolation alone.
 
+
+Detailed guides live in `docs/`:
+
+- [Gauss recovery and Copy2 discovery port](docs/gauss.md)
+- [Copy2 sweeps and archive validation](docs/sweeps.md)
+- [Model comparison and stress diagnostics](docs/diagnostics.md)
+- [Dedalus a posteriori design and operator checks](docs/dedalus.md)
+
 ## 1. Get the repository and choose storage
 
 ```bash
@@ -92,7 +100,7 @@ scratch snapshot. Restart kernels before switching source installations.
 `requirements-chebyshev-gauss.txt` remains a compatibility wrapper around the
 shared requirements file. The external package remains unmodified.
 
-The separate [tagged Gauss discovery notebook](CHEBYSHEV_GAUSS_DISCOVERY.md)
+The separate [tagged Gauss discovery notebook](docs/gauss.md)
 ports Copy2's homogeneous, general closure, exploratory forced-target and optional
 baseline/residual searches to explicit Gauss coordinates and quadrature. Its
 numerical validation remains PACE-only and pending. The original notebooks are
@@ -210,7 +218,7 @@ Results:
   Inspect `complete.json`, `known-momentum.json`, and `matrix-diagnostics.json`.
   A diagnostic-only completion is not a regression result.
 
-See [CHEBYSHEV_GAUSS_RUN.md](CHEBYSHEV_GAUSS_RUN.md) for interpretation and retries.
+See [docs/gauss.md](docs/gauss.md) for interpretation and retries.
 The source-override edits above also apply when following that guide.
 
 ## 5. Interpolated uniform-grid pipeline (current Copy2)
@@ -298,7 +306,7 @@ support limiting removes a duplicate. `discover` runs general tau/phi discovery
 plus discovered and prescribed flux benchmarks. It excludes broad homogeneous
 PDE recovery, legacy numerical-target experiments, and optional frozen-baseline
 residual searches. Those remain available in the full notebook; see
-[PACE_FILTER_SWEEP.md](PACE_FILTER_SWEEP.md) for its interactive stage order.
+[docs/sweeps.md](docs/sweeps.md) for its interactive stage order.
 The existing parallel settings remain; this consolidation does not change the
 scientific workflow or resolve its multiprocessing-after-JAX limitations.
 
@@ -325,7 +333,7 @@ bash slurm/submit_filter_workflow.sh plot \
 ```
 
 Add `--verify-only` for archive checks without plotting. The full directory map,
-failure handling, and commands are in [PACE_TWO_RUNS.md](PACE_TWO_RUNS.md).
+failure handling, and commands are in [docs/sweeps.md](docs/sweeps.md).
 
 ### Field snapshots at the figure-analysis filter widths
 
@@ -358,7 +366,7 @@ Rendering and numerical agreement still require validation on PACE.
 
 For a direct one-timestep comparison of definition-based stress and energy
 transfer against NGM4/P2/P3 at every figure-analysis width, see
-[STRESS_SNAPSHOT_AUDIT.md](STRESS_SNAPSHOT_AUDIT.md). It includes field/error PNGs,
+[docs/diagnostics.md](docs/diagnostics.md). It includes field/error PNGs,
 full arrays, instantaneous scores, and a derivative-convention sensitivity check.
 
 ### Reuse after consolidation
@@ -380,7 +388,7 @@ compatibility alone does not establish identical fitted coefficients.
 
 For the experimental NGM2/NGM4 a posteriori integration design and a PACE-only
 analytic Dedalus operator check, see
-[DEDALUS_A_POSTERIORI.md](DEDALUS_A_POSTERIORI.md). The operator prototype does
+[docs/dedalus.md](docs/dedalus.md). The operator prototype does
 not yet provide a complete LES driver or a validated wall-filter treatment.
 
 Monitor with `squeue -u "$USER"` and inspect job logs afterward. On failure, read

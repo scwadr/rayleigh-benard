@@ -1,7 +1,7 @@
-# PACE: separate discovery and prescribed-only sweeps
+# Copy2 sweeps on PACE
 
 Both pipelines now use the external package in `requirements-pyspider.txt`.
-Install it in the PACE environment before these commands (see `README.md`).
+Install it in the PACE environment before these commands (see [README](../README.md)).
 The sweep snapshots the selected package on scratch and records its revision
 and source hashes. This consolidation preserves Copy2's scientific cells.
 
@@ -166,3 +166,126 @@ silently draw an incomplete curve. Plot submission logs get their own fresh
 
 This run sheet was checked against the submission scripts and notebook output
 paths. No numerical run or submission was performed from the development host.
+
+## Complete notebook run
+
+On PACE, run preparation/discovery/archive cells from the top, then the single
+replacement flux cell (`dc5ac1e7`). Skip the two legacy flux cells;
+they remain only for historical reference. The default filter
+width is **Delta/dx=50**. The order is:
+
+1. Imports, controls, loading, filtering, measured tau/phi, and library integration.
+2. Broad homogeneous AIC sweep and jump search.
+3. General tau and phi discovery from the original shared library.
+4. Consolidated original inhomogeneous regression experiments.
+5. Fitted/theoretical gradient comparisons and residual discovery.
+6. Discovery archive, then the replacement cell combining tiled flux evaluation,
+   flux archiving and optional single-width plots.
+7. Optional original diagnostic plots for interactive notebook use only.
+
+The `filter-sweep-comparison` cell compares archived scales only when
+`SWEEP_COMPARE_CONFIG` is set; `measure-integral-scale` measures ell_i only when
+`LI_CONFIG` is set. Otherwise they do nothing. Do not rerun the crop cell alone: like the original,
+it crops arrays in place. Start from loading for a new filter width.
+
+For optional overrides, define `RUN_CONFIG` before the controls cell, for example
+`RUN_CONFIG = {'delta_dx': 25, 'workers': 32}`. Without overrides, original
+scientific defaults apply. Gradient comparisons run by default.
+
+
+## Explicitly reduced runs
+
+Overrides include `--closure-max-terms`,
+`--maximum-correction-terms`, `--domains`, `--domain-width`, `--domain-time`,
+`--time-start`, `--time-stop`, and `--alpha`. These change the run and are archived.
+
+- `--skip-inhomogeneous-experiments` remains a compatibility no-op: those
+  experiments are always excluded. `--homogeneous-max-k` is no longer accepted.
+- `--skip-baseline-residuals` (alias `--skip-second-order`) omits gradient calibration
+  and residual searches; general discovery still runs, and prescribed first/second-order
+  flux benchmarks remain. Add `--flux-include-general` for general-candidate fluxes.
+- `--skip-flux` omits flux evaluation.
+
+SGS discovery and library integration can still be expensive. A reduced
+execution check is possible, but is not equivalent to the complete run:
+
+```bash
+sbatch --array=0-0 slurm/run_filter_sweep.sbatch --domains 64 --time-stop 80 --maximum-correction-terms 1 --skip-flux
+```
+
+
+## Flux execution controls
+
+`--flux-tile-size`, `--flux-workers`, `--flux-batch-size`, and `--flux-cache-mib`
+tune the tiled evaluation without changing the averaging window. Cache limits
+are per active worker. All times use trapezoidal weights; spatial tile moments
+are weighted by retained point counts. These are ratios of integrated moments,
+not averages of per-frame accuracies. Arrays and candidate workspaces add to
+the cache memory requirement.
+
+For archive-only P1/P2/P3 versus prescribed-model plots and snapshot diagnostics,
+see [diagnostics](diagnostics.md).
+
+## Relation to the paper
+
+The local paper `2D_Incompressible_SGS_Paper_2 (44).pdf`, pages 3–9,
+defines Figure 2(a), (b), and (c) as velocity flows F1, F2, and F3. They
+are not stress and scalar-flux panels. F1 has inverse-cascade initial
+conditions; F2 has freely decaying initial conditions. These benchmarks use
+viscosity 1e-5, a periodic square of side 2*pi, and five models: NGMR,
+NGM4, similarity, dynamic mixed, and dynamic Smagorinsky.
+
+The supplied convection workflow is a different data set. Its tau and phi
+plots are useful analogous diagnostics, but cannot reproduce F1/F2 or the
+four unavailable benchmark models. The paper's NGMR includes the residual
+evolution equation (3.7); algebraic corrections discovered by the notebook
+are not this model. Original F1/F2 DNS data and the remaining model
+implementations are needed for the full paper comparison. The scalar phi
+expansion is an extension to convection, not a curve in this paper.
+
+## What matches and what differs
+
+Source inspection confirms that the flux cell uses the prescribed stress
+formulas (3.1)–(3.4): gradient coefficient Delta^2/12, Hessian coefficient
+Delta^4/288, and both mixed-derivative contributions. It contracts stress
+with the symmetric velocity gradient for energy flux. The accuracy uses
+the ratio of time-integrated moments in (3.8)–(3.9), with trapezoidal time
+weights and spatial/component contractions. The three plotted metrics are
+closure accuracy, local-flux accuracy, and mean modeled/reference flux.
+
+The current filter uses Gaussian sigma=Delta/sqrt(12), finite support,
+edge padding, and retained fine-grid values. The paper additionally
+projects onto a coarse grid with resolution Delta. The notebook's
+`alpha*(delta+1)` initial trimming has a fallback that leaves these arrays
+untrimmed, followed by a fixed 50-point crop. Full sweep runs then apply
+the baseline-fit support crop plus derivative margin. The new prescribed
+mode preserves that same support crop so existing results can be reused;
+it does not correct the underlying filtering convention or introduce the
+paper's projection. First derivatives use numpy.gradient and Hessians use
+sixth-order finite differences. These are not an assertion of numerical
+equivalence to the paper's spectral workflow.
+
+The comparison labels the results as convection stress/scalar flux and
+records these limitations in `analysis.txt`. Matching formulas and archive
+integrity are not independent numerical validation of the computed fields.
+
+
+## Validation and package migration
+
+Keep the legacy revision and candidate in separate processes/environments and
+use the same NPZ, domains, weights, term order, seeds and regression settings.
+Compare shared tau/phi matrices and, if supported, optional baseline/residual
+matrices: shapes, term ordering, column scales, finite values, relative matrix
+errors and singular-value structure. Also evaluate each known/archived equation
+on both matrices. Report observed differences instead of assuming exact equality.
+
+Then compare fresh closure fits and flux outputs, and rerun the native Gauss
+diagnostic plus recovery. Check prescribed-only and discovery runs, snapshot
+imports, fresh archive creation, and rejection of mismatched legacy reuse.
+Fresh runs must never overwrite the successful baseline archives. No numerical
+acceptance threshold or passing result is asserted by this audit.
+
+
+Historical restoration and migration audits, and old job-specific recovery commands,
+remain in Git history. Current workflows still require PACE numerical validation;
+source preservation and archive integrity do not establish numerical equivalence.

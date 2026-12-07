@@ -11,4 +11,4 @@
   identity, source/package snapshots, and simulation parameters. Never overwrite
   prior archives or mislabel inferred provenance/training fits as validated.
 - Keep only the Gauss preprocessing/recovery and Copy2 notebooks. Keep generated
-  artifacts out of commits. See `README.md` and `PACE_TWO_RUNS.md` for workflows.
+  artifacts out of commits. See `README.md` and `docs/sweeps.md` for workflows.
