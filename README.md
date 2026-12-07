@@ -7,6 +7,7 @@ root, not from `slurm/`.
 | Pipeline | Preprocessing | Recovery | Package |
 | --- | --- | --- | --- |
 | Native Gauss (uninterpolated input) | `prepare-numpy-files-chebyshev-gauss.ipynb` | `COnvection-FILTER-Chebyshev-Gauss.ipynb` | Installed, pinned `PySPIDER` |
+| Native Gauss, Copy2 discovery port | Same Gauss preprocessing | `COnvection-FILTER-Copy2-Chebyshev-Gauss.ipynb` | Same installed, pinned `PySPIDER` |
 | Interpolated uniform grid | `prepare-numpy-files-interpolate.py` | `COnvection-FILTER-Copy2.ipynb` | Same installed, pinned `PySPIDER` |
 
 Gauss preprocessing preserves the original vertical samples; its filtering
@@ -91,10 +92,12 @@ scratch snapshot. Restart kernels before switching source installations.
 `requirements-chebyshev-gauss.txt` remains a compatibility wrapper around the
 shared requirements file. The external package remains unmodified.
 
-This consolidation preserves main's current Copy2 scientific workflow.
-Chebyshev's closure/flux functionality has **not** been brought up to Copy2's
-level; that is separate future work. Sharing a package does not make Copy2
-accept native Gauss data. Use the preprocessor appropriate to each notebook.
+The separate [tagged Gauss discovery notebook](CHEBYSHEV_GAUSS_DISCOVERY.md)
+ports Copy2's homogeneous, general closure, exploratory forced-target and optional
+baseline/residual searches to explicit Gauss coordinates and quadrature. Its
+numerical validation remains PACE-only and pending. The original notebooks are
+unchanged; Copy2's uniform-grid flux/sweep runner is not a Gauss analysis runner.
+Use the preprocessor appropriate to each notebook.
 
 ## 3. Generate the common data
 

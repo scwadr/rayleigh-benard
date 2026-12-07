@@ -1,5 +1,11 @@
 # Native Gauss recovery on PACE
 
+For the separate tagged Copy2 model-discovery port, including general tau/phi
+closures and optional baseline/residual searches, see
+[CHEBYSHEV_GAUSS_DISCOVERY.md](CHEBYSHEV_GAUSS_DISCOVERY.md). This page describes
+the original Gauss recovery notebook; the discovery port has its own launcher
+and uses full-height Gauss quadrature throughout.
+
 The new entry point is `COnvection-FILTER-Chebyshev-Gauss.ipynb`, using the
 unmodified `pjo0213/PySPIDER:upstream-plus-quadrature` revision
 `ccc892cdc84fb183c13531a7fa654132acbe1818`. Its dependency is pinned in

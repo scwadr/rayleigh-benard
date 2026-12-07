@@ -1,0 +1,54 @@
+#!/bin/bash
+#SBATCH --job-name=rb_gauss_discovery
+#SBATCH --account=gts-rg119
+#SBATCH --qos=embers
+#SBATCH --constraint=amd
+#SBATCH --nodes=1
+#SBATCH --ntasks=1
+#SBATCH --cpus-per-task=4
+#SBATCH --mem=512G
+#SBATCH --time=12:00:00
+#SBATCH --output=%x-%j.out
+
+set -euo pipefail
+module load anaconda3
+source activate "${SPIDER_CONDA_ENV:-SPIDER}"
+cd "${SLURM_SUBMIT_DIR:?Submit from repository root}"
+export SPIDER_DATA="${SPIDER_DATA:-/storage/scratch1/2/ashelestov3/preprocessed_paper_data_gauss.npz}"
+export SPIDER_ARCHIVES="${SPIDER_ARCHIVES:-/storage/scratch1/2/ashelestov3/rayleigh-benard/gauss-discovery}"
+mkdir -p "$SPIDER_ARCHIVES"
+export GAUSS_EXECUTION_DIR
+GAUSS_EXECUTION_DIR=$(mktemp -d "$SPIDER_ARCHIVES/execution_${SLURM_JOB_ID}_XXXXXXXX")
+mkdir -p "$GAUSS_EXECUTION_DIR/tmp" "$GAUSS_EXECUTION_DIR/cache" "$GAUSS_EXECUTION_DIR/pycache"
+export TMPDIR="$GAUSS_EXECUTION_DIR/tmp"
+export XDG_CACHE_HOME="$GAUSS_EXECUTION_DIR/cache"
+export PYTHONPYCACHEPREFIX="$GAUSS_EXECUTION_DIR/pycache"
+export OMP_NUM_THREADS="${SLURM_CPUS_PER_TASK:-4}"
+export OPENBLAS_NUM_THREADS="$OMP_NUM_THREADS"
+export MPLBACKEND=Agg
+echo "Execution archive: $GAUSS_EXECUTION_DIR"
+# Orchestration only: discovery and scientific archiving remain notebook cells.
+python - <<'PY'
+import os
+from pathlib import Path
+import traceback
+import nbformat
+from nbclient import NotebookClient
+
+output = Path(os.environ['GAUSS_EXECUTION_DIR'])
+source = Path('COnvection-FILTER-Copy2-Chebyshev-Gauss.ipynb')
+notebook = nbformat.read(source, as_version=4)
+nbformat.write(notebook, output / 'source.ipynb')
+client = NotebookClient(notebook, timeout=None,
+    kernel_name=os.environ.get('SPIDER_KERNEL', 'spider-gauss'),
+    resources={'metadata': {'path': str(Path.cwd())}})
+try:
+    client.execute()
+except BaseException:
+    (output / 'FAILED').write_text(traceback.format_exc(), encoding='utf-8')
+    raise
+else:
+    (output / 'EXECUTION_RETURNED').write_text('Inspect discovery completion status and errors.\n', encoding='utf-8')
+finally:
+    nbformat.write(notebook, output / 'executed.ipynb')
+PY
