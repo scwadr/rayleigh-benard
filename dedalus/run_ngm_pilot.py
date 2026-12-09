@@ -64,11 +64,11 @@ def main():
     sgs = build_ngm(d3, coords, u, b, ex, ez, delta=args.delta,
                     stress_model=args.model, scalar_model=args.model)
     force, scalar_force = sgs["sgs_force"], sgs["sgs_scalar_force"]
+    dux = dz(ux)
     problem = d3.IVP([p, b, u, tau_p, tau_b1, tau_b2, tau_u1, tau_u2], namespace=locals())
     problem.add_equation("trace(grad_u) + tau_p = 0")
     problem.add_equation("dt(u) - nu*div(grad_u) + grad(p) - b*ez + lift(tau_u2) = -u@grad(u) + force")
     problem.add_equation("dt(b) - kappa*div(grad_b) + lift(tau_b2) = -u@grad(b) + scalar_force")
-    dux = dz(ux)
     for wall in (0, 1):
         problem.add_equation(f"b(z={wall}) = {1-wall}")
         problem.add_equation(f"w(z={wall}) = 0")
