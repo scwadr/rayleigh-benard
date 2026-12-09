@@ -63,6 +63,25 @@ closure only. Both measure both NGM4 forces at steps 0 and 1. Compare the
 magnitudes and locations in each log against both the DNS and fully coupled
 runs. A one-step completion provides diagnostic data only.
 
+To split the momentum force on the two completed step-1 velocity fields,
+submit this offline analysis from the repository root:
+
+```bash
+sbatch slurm/decompose_ngm_force.sbatch /storage/scratch1/2/ashelestov3/ngm-fullres/workflow_IrN4g1e4
+```
+
+The job loads the scale-one checkpoints and evaluates the archived closure
+operators on the dealiased grid. In each branch, compare the reloaded NGM4
+peak with its in-run trace first. High derivatives can be sensitive to the
+grid-space checkpoint round trip. Each line gives the signed component at
+its own absolute maximum, the component and coordinates, and the signed value
+at the full NGM4 peak (same point and component for every term in the branch).
+Use this last column to identify reinforcement or cancellation. The four
+directional contributions are NGM2 and the NGM4-minus-NGM2 increment, each
+split by the outer x or z derivative of the stress. A unique report inside
+the input workflow records the peaks and pointwise reconstruction checks for
+both branches.
+
 To submit the test, dependent production simulations, and final comparison
 together, use this command. Each submission creates a new workflow directory.
 The full workflow runs its own test.
