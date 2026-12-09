@@ -20,6 +20,22 @@ elapsed time (0.0001) with smaller steps, use a test-only submission:
 DT=1e-6 TEST_STEPS=100 bash slurm/submit_ngm_fullres.sh test
 ```
 
+On PACE array 16882160, NGM2 first reported a nonfinite state at steps 7 and
+8 for dt=1e-6 and 5e-7 respectively. NGM4 failed at step 3 for both.
+To locate the early growth at the previously tested width and timestep, submit
+the two closure trajectories with force tracing enabled:
+
+```bash
+DT=1e-6 TRACE_STEPS=8 bash slurm/submit_ngm_fullres.sh diagnose
+```
+
+Each `ngm_diagnose-*.out` contains `term step=` lines for momentum and
+buoyancy advection and SGS forcing. Each line gives the largest absolute
+component on the dealiased grid and its x and z coordinates, at the restart
+and after each finite step. Inspect steps 0 and 1 first. Different terms can
+peak at different locations. This diagnostic submits two jobs and preserves
+their logs if either trajectory overflows.
+
 To submit the test, dependent production simulations, and final comparison
 together, use this command. Each submission creates a new workflow directory.
 The full workflow runs its own test.

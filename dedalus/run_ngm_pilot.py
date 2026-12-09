@@ -40,6 +40,25 @@ def check_state(solver, comm, step, trace):
         print(message, flush=True)
 
 
+def trace_terms(terms, comm, coordinates, step):
+    for name, expression in terms.items():
+        field = expression.evaluate()
+        field.change_scales(2)
+        magnitude = np.abs(field["g"])
+        peak = (-1., None, None)
+        if magnitude.size:
+            magnitude[~np.isfinite(magnitude)] = np.inf
+            index = np.unravel_index(np.argmax(magnitude), magnitude.shape)
+            ix, iz = index[-2:]
+            x, z = coordinates
+            peak = (float(magnitude[index]), float(x.ravel()[ix]), float(z.ravel()[iz]))
+        peaks = comm.gather(peak, root=0)
+        if comm.rank == 0:
+            value, x_peak, z_peak = max(peaks, key=lambda item: item[0])
+            print(f"term step={step} name={name} max_abs={value:.8g} "
+                  f"x={x_peak:.12g} z={z_peak:.12g}", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--model", choices=("none", "ngm2", "ngm4"), required=True)
@@ -52,6 +71,7 @@ def main():
     parser.add_argument("--save-every", type=int, default=10)
     parser.add_argument("--diagnostics-every", type=int, help="Use sparse u/b/vorticity snapshots and separate scalar diagnostics")
     parser.add_argument("--trace-state", action="store_true", help="Check the restart and every step; log velocity and buoyancy maxima")
+    parser.add_argument("--trace-terms", action="store_true", help="Log SGS and advective peaks at the restart and each finite step")
     parser.add_argument("--checkpoint", type=Path, help="Prepared same-grid Dedalus state")
     parser.add_argument("--index", type=int, default=-1, help="Write index within checkpoint")
     args = parser.parse_args()
@@ -131,6 +151,7 @@ def main():
                         dt=args.dt, steps=args.steps, save_every=args.save_every,
                         initialization=initial, start_time=start, Ra=ra, Pr=pr,
                         diagnostics_every=args.diagnostics_every, trace_state=args.trace_state,
+                        trace_terms=args.trace_terms,
                         domain=[4, 1], dealias=2, timestepper="RK443",
                         dedalus_version=dedalus.__version__, mpi_size=comm.size)
         (out / "settings.json").write_text(json.dumps(settings, indent=2))
@@ -160,6 +181,12 @@ def main():
     restart.add_tasks(solver.state, layout="g")
     if args.trace_state:
         check_state(solver, comm, 0, True)
+    if args.trace_terms:
+        terms = dict(momentum_advection=-(u @ d3.grad(u)), buoyancy_advection=-(u @ d3.grad(b)))
+        if args.model != "none":
+            terms.update(momentum_sgs=force, buoyancy_sgs=scalar_force)
+        points = dist.local_grids(xb, zb, scales=2)
+        trace_terms(terms, comm, points, 0)
     if sparse:
         solver.evaluate_handlers_now(dt=args.dt, handlers=[snapshots, diagnostics])
     loop_start = MPI.Wtime()
@@ -167,6 +194,8 @@ def main():
         solver.step(args.dt)
         if args.trace_state or step % (args.diagnostics_every or args.save_every) == 0 or step == args.steps:
             check_state(solver, comm, step, args.trace_state)
+        if args.trace_terms:
+            trace_terms(terms, comm, points, step)
         if sparse and step < args.steps:
             handlers = []
             if step % args.save_every == 0:

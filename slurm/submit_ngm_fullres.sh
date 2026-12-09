@@ -3,8 +3,8 @@
 set -euo pipefail
 mode=${1:-test}
 case "$mode" in
-    test|full) ;;
-    *) echo "Usage: bash slurm/submit_ngm_fullres.sh {test|full}" >&2; exit 2 ;;
+    test|full|diagnose) ;;
+    *) echo "Usage: bash slurm/submit_ngm_fullres.sh {test|full|diagnose}" >&2; exit 2 ;;
 esac
 scratch=/storage/scratch1/2/ashelestov3
 input=$(realpath -e "${CHECKPOINT:-$scratch/check_paper_stabilized/check_paper_stabilized_s1.h5}")
@@ -42,6 +42,12 @@ compare() {
         --dependency="afterok:$2" --kill-on-invalid-dep=yes "$worker" compare "$run" "$1" "$tol"
 }
 
+if [[ $mode == diagnose ]]; then
+    steps=${TRACE_STEPS:-8}
+    job=$(simulate diagnose "$steps" "$steps" "$steps" 1-2)
+    echo "force diagnostic array $job" | tee -a "$run/jobs.txt"
+    exit 0
+fi
 test_steps=${TEST_STEPS:-10}
 test_job=$(simulate test "$test_steps" "$test_steps" "$test_steps" 0-5)
 echo "test array $test_job" | tee -a "$run/jobs.txt"
