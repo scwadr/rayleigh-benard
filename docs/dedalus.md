@@ -36,6 +36,19 @@ and after each finite step. Inspect steps 0 and 1 first. Different terms can
 peak at different locations. This diagnostic submits two jobs and preserves
 their logs if either trajectory overflows.
 
+PACE diagnostic 16882460 located both NGM4 force maxima at the uppermost
+dealiased grid point after step 1. To check whether this also happens when
+DNS alone advances the state, sample both closures on one DNS trajectory:
+
+```bash
+DT=1e-6 TRACE_STEPS=8 bash slurm/submit_ngm_fullres.sh diagnose-dns
+```
+
+Compare the `ngm2_*` and `ngm4_*` force peaks in `ngm_diagnose-dns-*.out`
+with the corresponding active-model logs at the same steps. Step 0 compares
+the operator evaluations on the shared restart. Later steps compare the
+effect of evolving the fields under different equations.
+
 To submit the test, dependent production simulations, and final comparison
 together, use this command. Each submission creates a new workflow directory.
 The full workflow runs its own test.

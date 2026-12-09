@@ -27,7 +27,7 @@ variant=standard
 trace_args=()
 if [[ $stage == test ]]; then
     trace_args+=(--trace-state)
-elif [[ $stage == diagnose ]]; then
+elif [[ $stage == diagnose || $stage == diagnose-dns ]]; then
     trace_args+=(--trace-state --trace-terms)
 fi
 if [[ $stage == test && $task -ge 3 ]]; then

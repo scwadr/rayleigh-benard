@@ -3,8 +3,8 @@
 set -euo pipefail
 mode=${1:-test}
 case "$mode" in
-    test|full|diagnose) ;;
-    *) echo "Usage: bash slurm/submit_ngm_fullres.sh {test|full|diagnose}" >&2; exit 2 ;;
+    test|full|diagnose|diagnose-dns) ;;
+    *) echo "Usage: bash slurm/submit_ngm_fullres.sh {test|full|diagnose|diagnose-dns}" >&2; exit 2 ;;
 esac
 scratch=/storage/scratch1/2/ashelestov3
 input=$(realpath -e "${CHECKPOINT:-$scratch/check_paper_stabilized/check_paper_stabilized_s1.h5}")
@@ -42,9 +42,11 @@ compare() {
         --dependency="afterok:$2" --kill-on-invalid-dep=yes "$worker" compare "$run" "$1" "$tol"
 }
 
-if [[ $mode == diagnose ]]; then
+if [[ $mode == diagnose || $mode == diagnose-dns ]]; then
     steps=${TRACE_STEPS:-8}
-    job=$(simulate diagnose "$steps" "$steps" "$steps" 1-2)
+    tasks=1-2
+    if [[ $mode == diagnose-dns ]]; then tasks=0; fi
+    job=$(simulate "$mode" "$steps" "$steps" "$steps" "$tasks")
     echo "force diagnostic array $job" | tee -a "$run/jobs.txt"
     exit 0
 fi

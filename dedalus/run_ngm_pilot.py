@@ -185,6 +185,13 @@ def main():
         terms = dict(momentum_advection=-(u @ d3.grad(u)), buoyancy_advection=-(u @ d3.grad(b)))
         if args.model != "none":
             terms.update(momentum_sgs=force, buoyancy_sgs=scalar_force)
+        else:
+            # Sample both closures on the same DNS trajectory after building the IVP.
+            for model in ("ngm2", "ngm4"):
+                passive = build_ngm(d3, coords, u, b, ex, ez, delta=args.delta,
+                                    stress_model=model, scalar_model=model)
+                terms[f"{model}_momentum_sgs"] = passive["sgs_force"]
+                terms[f"{model}_buoyancy_sgs"] = passive["sgs_scalar_force"]
         points = dist.local_grids(xb, zb, scales=2)
         trace_terms(terms, comm, points, 0)
     if sparse:
