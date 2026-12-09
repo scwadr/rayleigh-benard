@@ -15,6 +15,31 @@ import numpy as np
 from ngm_closures import build_ngm
 
 
+def check_state(solver, comm, step, trace):
+    # Field layout changes may communicate. Visit every field on every rank.
+    local = np.empty(len(solver.state))
+    for i, field in enumerate(solver.state):
+        data = field["g"]
+        if not np.isfinite(data).all():
+            local[i] = np.inf
+        elif trace and field.name in ("u", "b"):
+            local[i] = np.max(np.abs(data), initial=0)
+        else:
+            local[i] = 0
+    global_max = np.empty_like(local)
+    comm.Allreduce(local, global_max, op=MPI.MAX)
+    bad = [f.name for f, value in zip(solver.state, global_max) if not np.isfinite(value)]
+    message = f"step={step} sim_time={solver.sim_time:.12g}"
+    if bad:
+        raise FloatingPointError(f"Nonfinite state {message} fields={','.join(bad)}")
+    if trace:
+        for field, value in zip(solver.state, global_max):
+            if field.name in ("u", "b"):
+                message += f" max_abs_{field.name}={value:.8g}"
+    if comm.rank == 0:
+        print(message, flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--model", choices=("none", "ngm2", "ngm4"), required=True)
@@ -26,6 +51,7 @@ def main():
     parser.add_argument("--steps", type=int, default=100)
     parser.add_argument("--save-every", type=int, default=10)
     parser.add_argument("--diagnostics-every", type=int, help="Use sparse u/b/vorticity snapshots and separate scalar diagnostics")
+    parser.add_argument("--trace-state", action="store_true", help="Check the restart and every step; log velocity and buoyancy maxima")
     parser.add_argument("--checkpoint", type=Path, help="Prepared same-grid Dedalus state")
     parser.add_argument("--index", type=int, default=-1, help="Write index within checkpoint")
     args = parser.parse_args()
@@ -104,7 +130,7 @@ def main():
         settings = dict(model=args.model, nx=args.nx, nz=args.nz, delta=args.delta,
                         dt=args.dt, steps=args.steps, save_every=args.save_every,
                         initialization=initial, start_time=start, Ra=ra, Pr=pr,
-                        diagnostics_every=args.diagnostics_every,
+                        diagnostics_every=args.diagnostics_every, trace_state=args.trace_state,
                         domain=[4, 1], dealias=2, timestepper="RK443",
                         dedalus_version=dedalus.__version__, mpi_size=comm.size)
         (out / "settings.json").write_text(json.dumps(settings, indent=2))
@@ -132,19 +158,15 @@ def main():
     # Each full state is independently restartable, including the final write.
     restart = solver.evaluator.add_file_handler(out / "checkpoint", max_writes=1)
     restart.add_tasks(solver.state, layout="g")
+    if args.trace_state:
+        check_state(solver, comm, 0, True)
     if sparse:
         solver.evaluate_handlers_now(dt=args.dt, handlers=[snapshots, diagnostics])
+    loop_start = MPI.Wtime()
     for step in range(1, args.steps + 1):
         solver.step(args.dt)
-        if step % (args.diagnostics_every or args.save_every) == 0 or step == args.steps:
-            # Visit every field on every rank, including after a local failure.
-            finite = True
-            for field in solver.state:
-                finite &= bool(np.isfinite(field["g"]).all())
-            if not comm.allreduce(finite, op=MPI.LAND):
-                raise FloatingPointError(f"Nonfinite state at step {step}")
-            if comm.rank == 0:
-                print(f"step={step} sim_time={solver.sim_time:.12g}", flush=True)
+        if args.trace_state or step % (args.diagnostics_every or args.save_every) == 0 or step == args.steps:
+            check_state(solver, comm, step, args.trace_state)
         if sparse and step < args.steps:
             handlers = []
             if step % args.save_every == 0:
@@ -158,10 +180,10 @@ def main():
         raise RuntimeError("Solver time did not advance")
     final_handlers = [snapshots, diagnostics, restart] if sparse else [snapshots, restart]
     solver.evaluate_handlers_now(dt=args.dt, handlers=final_handlers)
-    solver.log_stats()
     comm.Barrier()
     if comm.rank == 0:
-        result = dict(model=args.model, steps=args.steps, final_time=float(solver.sim_time))
+        result = dict(model=args.model, steps=args.steps, final_time=float(solver.sim_time),
+                      integration_and_output_seconds=MPI.Wtime() - loop_start)
         (out / "COMPLETE").write_text(json.dumps(result, indent=2))
         print(f"NGM pilot COMPLETE {out}", flush=True)
 

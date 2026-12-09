@@ -9,6 +9,17 @@ timestep test with this command.
 bash slurm/submit_ngm_fullres.sh test
 ```
 
+The test logs the initial state and every completed step, including maximum
+absolute velocity component and buoyancy. A nonfinite-state exception gives
+the step, simulation time, and affected fields. The earlier PACE test 16881826
+found nonfinite NGM2 and NGM4 states at both tested timesteps. Its checks were
+at the final step, so the onset time is unknown. To investigate at the same
+elapsed time (0.0001) with smaller steps, use a test-only submission:
+
+```bash
+DT=1e-6 TEST_STEPS=100 bash slurm/submit_ngm_fullres.sh test
+```
+
 To submit the test, dependent production simulations, and final comparison
 together, use this command. Each submission creates a new workflow directory.
 The full workflow runs its own test.
