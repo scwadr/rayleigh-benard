@@ -82,6 +82,27 @@ split by the outer x or z derivative of the stress. A unique report inside
 the input workflow records the peaks and pointwise reconstruction checks for
 both branches.
 
+For the numerical audit, the checkpoint-producing paper stabilizer and paper
+production driver use the same impermeable, stress-free walls, pressure gauge,
+Fourier/Chebyshev bases and first-order tau lifts as the pilot. The older
+top-level `dedalus/rayleigh_benard.py` uses no-slip walls and another checkpoint.
+The paper production run uses RK443 with a fixed step of 2.4039e-5 and 3/2
+dealiasing. The reported active/passive comparisons use RK443, 1e-6 and
+dealiasing 2. The DNS viscous term is implicit. NGM4 adds an explicit
+divergence of products of second velocity derivatives. Its stability and
+near-wall accuracy on the full grid require separate checks.
+
+The same decomposition job also reports the endpoint residuals for vertical
+velocity and the vertical derivative of horizontal velocity at both plates.
+For each outer derivative, the `Hxx`, `Hxz`, and `Hzz` rows resolve the
+fourth-order stress into pure horizontal, mixed (multiplicity two), and pure
+vertical velocity-Hessian products. Read their signed `at_ngm4_peak` values
+after checking that their sum reconstructs the archived directional increment
+over the grid within the reported tolerance. A failed reconstruction is a
+numerical finding to investigate before interpreting the separate terms.
+Small endpoint residuals establish the imposed velocity conditions on the
+saved field; they do not measure the accuracy of its higher derivatives.
+
 To submit the test, dependent production simulations, and final comparison
 together, use this command. Each submission creates a new workflow directory.
 The full workflow runs its own test.

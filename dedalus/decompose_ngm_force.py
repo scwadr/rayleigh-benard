@@ -73,6 +73,34 @@ def analyze(path, settings, branch, coords, dist, xb, zb):
     record("NGM4_minus_NGM2", total-second)
     sum_second = np.zeros_like(total)
     sum_increment = np.zeros_like(total)
+    ux, w = u @ ex, u @ ez
+    dz_ux = d3.Differentiate(ux, coords["z"])
+    walls = {}
+    for wall in (0, 1):
+        for name, field in (("w", w), ("dz_ux", dz_ux)):
+            # Interpolate to the physical wall; the Gauss grid excludes endpoints.
+            wall_values = values(field(z=wall))
+            if not comm.allreduce(bool(np.isfinite(wall_values).all()), op=MPI.LAND):
+                raise ValueError(f"Nonfinite {name} on wall {wall}")
+            magnitude = comm.allreduce(float(np.max(np.abs(wall_values), initial=0)), op=MPI.MAX)
+            walls[f"{name}_wall_{wall}"] = magnitude
+            if comm.rank == 0:
+                print(f"{branch} wall z={wall} max_abs_{name}={magnitude:.8e}", flush=True)
+
+    def hessian(component, axes):
+        # Match the archived mixed derivative dx(dz(component)).
+        return d3.Differentiate(d3.Differentiate(component, coords[axes[1]]), coords[axes[0]])
+
+    checks = {}
+
+    def check(name, residual, scale):
+        local_error = float(np.max(np.abs(residual), initial=0))
+        error = comm.allreduce(local_error if np.isfinite(local_error) else np.inf, op=MPI.MAX)
+        tolerance = 1e-9 + 1e-8*scale
+        checks[name] = dict(max_abs_error=error, tolerance=tolerance, passed=error <= tolerance)
+        if comm.rank == 0:
+            print(f"{branch} reconstruction {name} max_abs_error={error:.8e} tolerance={tolerance:.8e}", flush=True)
+
     for axis, stresses in (("x", ("sgs_tau_xx", "sgs_tau_xz")),
                            ("z", ("sgs_tau_xz", "sgs_tau_zz"))):
         # Components are ordered (horizontal force, vertical force).
@@ -87,15 +115,23 @@ def analyze(path, settings, branch, coords, dist, xb, zb):
         record("fourth_increment_d" + axis, increment)
         sum_second += part
         sum_increment += increment
+        reconstructed = np.zeros_like(total)
+        for axes, multiplicity in (("xx", 1), ("xz", 2), ("zz", 1)):
+            hx, hz = hessian(ux, axes), hessian(w, axes)
+            # tau_ij^(4) = Delta^4/288 * sum_ab (d_ab u_i)(d_ab u_j).
+            contracted = hx if axis == "x" else hz
+            coefficient = settings["delta"]**4 * multiplicity / 288
+            term = np.stack([
+                -values(d3.Differentiate(coefficient * (h * contracted), coords[axis]))
+                for h in (hx, hz)
+            ])
+            record(f"H{axes}_d{axis}", term)
+            reconstructed += term
+        name = "fourth_increment_d" + axis
+        check(name, reconstructed-increment, rows[name]["max_abs"])
 
-    checks = {}
-    for name, residual, scale in (
-        ("NGM2", sum_second-second, rows["NGM2"]["max_abs"]),
-        ("NGM4", sum_second+sum_increment-total, total_peak["max_abs"]),
-    ):
-        error = comm.allreduce(float(np.max(np.abs(residual), initial=0)), op=MPI.MAX)
-        tolerance = 1e-9 + 1e-8*scale
-        checks[name] = dict(max_abs_error=error, tolerance=tolerance, passed=error <= tolerance)
+    check("NGM2", sum_second-second, rows["NGM2"]["max_abs"])
+    check("NGM4", sum_second+sum_increment-total, total_peak["max_abs"])
     directional_names = ("NGM2_dx", "NGM2_dz", "fourth_increment_dx", "fourth_increment_dz")
     largest = max(directional_names, key=lambda key: abs(rows[key]["at_ngm4_peak"]))
     if comm.rank == 0:
@@ -103,7 +139,7 @@ def analyze(path, settings, branch, coords, dist, xb, zb):
               f"({rows[largest]['at_ngm4_peak']:+.8e} of {total_peak['signed_peak']:+.8e})",
               flush=True)
     return dict(checkpoint=str(filename), sim_time=time, peaks=rows, reconstruction=checks,
-                largest_term_at_ngm4_peak=largest)
+                largest_term_at_ngm4_peak=largest, wall_residuals=walls)
 
 
 def main():
