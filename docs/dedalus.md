@@ -49,6 +49,20 @@ with the corresponding active-model logs at the same steps. Step 0 compares
 the operator evaluations on the shared restart. Later steps compare the
 effect of evolving the fields under different equations.
 
+DNS control 16882572 reproduced the NGM4 restart peaks. At step 1 its momentum
+and buoyancy peaks remained 0.5943 and 9.4117. The coupled run reached 6.67e7
+and 1.12e6 at the same step. To isolate the two feedback terms on the common
+restart, use:
+
+```bash
+DT=1e-6 TRACE_STEPS=1 bash slurm/submit_ngm_fullres.sh diagnose-feedback
+```
+
+Task 0 applies the NGM4 momentum closure only. Task 1 applies the NGM4 buoyancy
+closure only. Both measure both NGM4 forces at steps 0 and 1. Compare the
+magnitudes and locations in each log against both the DNS and fully coupled
+runs. A one-step completion provides diagnostic data only.
+
 To submit the test, dependent production simulations, and final comparison
 together, use this command. Each submission creates a new workflow directory.
 The full workflow runs its own test.

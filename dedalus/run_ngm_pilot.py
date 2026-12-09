@@ -62,6 +62,7 @@ def trace_terms(terms, comm, coordinates, step):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--model", choices=("none", "ngm2", "ngm4"), required=True)
+    parser.add_argument("--feedback", choices=("both", "momentum", "buoyancy"), default="both")
     parser.add_argument("--output", type=Path, required=True, help="New run directory")
     parser.add_argument("--nx", type=int, default=512)
     parser.add_argument("--nz", type=int, default=256)
@@ -110,8 +111,10 @@ def main():
     grad_b = d3.grad(b) + ez * lift(tau_b1)
     ra, pr = 1e8, 1.0
     nu, kappa = (ra / pr)**-0.5, (ra * pr)**-0.5
+    stress_model = "none" if args.feedback == "buoyancy" else args.model
+    scalar_model = "none" if args.feedback == "momentum" else args.model
     sgs = build_ngm(d3, coords, u, b, ex, ez, delta=args.delta,
-                    stress_model=args.model, scalar_model=args.model)
+                    stress_model=stress_model, scalar_model=scalar_model)
     force, scalar_force = sgs["sgs_force"], sgs["sgs_scalar_force"]
     dux = dz(ux)
     problem = d3.IVP([p, b, u, tau_p, tau_b1, tau_b2, tau_u1, tau_u2], namespace=locals())
@@ -151,7 +154,7 @@ def main():
                         dt=args.dt, steps=args.steps, save_every=args.save_every,
                         initialization=initial, start_time=start, Ra=ra, Pr=pr,
                         diagnostics_every=args.diagnostics_every, trace_state=args.trace_state,
-                        trace_terms=args.trace_terms,
+                        trace_terms=args.trace_terms, stress_model=stress_model, scalar_model=scalar_model,
                         domain=[4, 1], dealias=2, timestepper="RK443",
                         dedalus_version=dedalus.__version__, mpi_size=comm.size)
         (out / "settings.json").write_text(json.dumps(settings, indent=2))
@@ -184,7 +187,11 @@ def main():
     if args.trace_terms:
         terms = dict(momentum_advection=-(u @ d3.grad(u)), buoyancy_advection=-(u @ d3.grad(b)))
         if args.model != "none":
-            terms.update(momentum_sgs=force, buoyancy_sgs=scalar_force)
+            measured = sgs
+            if args.feedback != "both":
+                measured = build_ngm(d3, coords, u, b, ex, ez, delta=args.delta,
+                                     stress_model=args.model, scalar_model=args.model)
+            terms.update(momentum_sgs=measured["sgs_force"], buoyancy_sgs=measured["sgs_scalar_force"])
         else:
             # Sample both closures on the same DNS trajectory after building the IVP.
             for model in ("ngm2", "ngm4"):

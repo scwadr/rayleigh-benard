@@ -29,6 +29,12 @@ if [[ $stage == test ]]; then
     trace_args+=(--trace-state)
 elif [[ $stage == diagnose || $stage == diagnose-dns ]]; then
     trace_args+=(--trace-state --trace-terms)
+elif [[ $stage == diagnose-feedback ]]; then
+    model=ngm4
+    branches=(momentum buoyancy)
+    variant=${branches[task]}
+    trace_args+=(--trace-state --trace-terms --feedback "$variant")
+    echo "NGM4 active feedback: $variant"
 fi
 if [[ $stage == test && $task -ge 3 ]]; then
     variant=half_dt
