@@ -1,4 +1,4 @@
-"""Advance a coarse Rayleigh-Benard IVP with a coupled NGM closure."""
+"""Advance a Rayleigh-Benard IVP with a coupled NGM closure."""
 
 import argparse
 import json
@@ -25,6 +25,7 @@ def main():
     parser.add_argument("--dt", type=float, default=1e-5)
     parser.add_argument("--steps", type=int, default=100)
     parser.add_argument("--save-every", type=int, default=10)
+    parser.add_argument("--diagnostics-every", type=int, help="Use sparse u/b/vorticity snapshots and separate scalar diagnostics")
     parser.add_argument("--checkpoint", type=Path, help="Prepared same-grid Dedalus state")
     parser.add_argument("--index", type=int, default=-1, help="Write index within checkpoint")
     args = parser.parse_args()
@@ -32,6 +33,8 @@ def main():
         parser.error("steps, save-every and dt must be positive, and dt must be finite")
     if args.nx < 8 or args.nx % 2 or args.nz < 8:
         parser.error("nx must be even and both grid sizes must be at least 8")
+    if args.diagnostics_every is not None and args.diagnostics_every < 1:
+        parser.error("diagnostics-every must be positive")
 
     coords = d3.CartesianCoordinates("x", "z")
     dist = d3.Distributor(coords, dtype=np.float64)
@@ -81,9 +84,12 @@ def main():
         path = args.checkpoint.resolve()
         with h5py.File(path, "r") as checkpoint:
             if checkpoint["tasks/b"].shape[1:] != (args.nx, args.nz):
-                raise ValueError("Expected a prepared scale-one checkpoint on the pilot grid")
+                raise ValueError("Expected a same-resolution scale-one checkpoint")
+            missing = {field.name for field in solver.state}.difference(checkpoint["tasks"])
+            if missing:
+                raise ValueError(f"Incomplete restart state: missing {sorted(missing)}")
         write, _ = solver.load_state(path, index=args.index)
-        initial = {"kind": "prepared checkpoint", "path": str(path),
+        initial = {"kind": "same-grid checkpoint", "path": str(path),
                    "index": args.index, "write_number": int(write)}
     else:
         # Streamfunction A sin(kx) sin(pi*z) enforces slip and impermeability.
@@ -98,26 +104,39 @@ def main():
         settings = dict(model=args.model, nx=args.nx, nz=args.nz, delta=args.delta,
                         dt=args.dt, steps=args.steps, save_every=args.save_every,
                         initialization=initial, start_time=start, Ra=ra, Pr=pr,
+                        diagnostics_every=args.diagnostics_every,
                         domain=[4, 1], dealias=2, timestepper="RK443",
                         dedalus_version=dedalus.__version__, mpi_size=comm.size)
         (out / "settings.json").write_text(json.dumps(settings, indent=2))
 
-    snapshots = solver.evaluator.add_file_handler(out / "snapshots", iter=args.save_every)
-    for field in (u, b, p):
+    sparse = args.diagnostics_every is not None
+    if sparse:
+        # Keep each time series in one HDF5 set for the synchronized comparison.
+        snapshots = solver.evaluator.add_file_handler(out / "snapshots", max_writes=args.steps + 1)
+        diagnostics = solver.evaluator.add_file_handler(out / "diagnostics", max_writes=args.steps + 1)
+    else:
+        snapshots = solver.evaluator.add_file_handler(out / "snapshots", iter=args.save_every)
+        diagnostics = snapshots
+    for field in ((u, b) if sparse else (u, b, p)):
         snapshots.add_task(field, name=field.name)
-    if args.model != "none":
+    if sparse:
+        snapshots.add_task(-d3.div(d3.skew(u)), name="vorticity")
+    elif args.model != "none":
         for name, expression in sgs.items():
             snapshots.add_task(expression, name=name)
-    snapshots.add_task(d3.div(u), name="div_u")
-    snapshots.add_task(d3.Integrate(u @ u) / 8, name="mean_kinetic_energy")
+    if not sparse:
+        snapshots.add_task(d3.div(u), name="div_u")
+    diagnostics.add_task(d3.Integrate(u @ u) / 8, name="mean_kinetic_energy")
     heat_flux = w*b + sgs["sgs_phi_z"] - kappa*dz(b)
-    snapshots.add_task(d3.Integrate(heat_flux) / (4*kappa), name="volume_Nu")
-    # No automatic cadence. Write the restart explicitly at the final time.
-    restart = solver.evaluator.add_file_handler(out / "checkpoint")
+    diagnostics.add_task(d3.Integrate(heat_flux) / (4*kappa), name="volume_Nu")
+    # Each full state is independently restartable, including the final write.
+    restart = solver.evaluator.add_file_handler(out / "checkpoint", max_writes=1)
     restart.add_tasks(solver.state, layout="g")
+    if sparse:
+        solver.evaluate_handlers_now(dt=args.dt, handlers=[snapshots, diagnostics])
     for step in range(1, args.steps + 1):
         solver.step(args.dt)
-        if step % args.save_every == 0 or step == args.steps:
+        if step % (args.diagnostics_every or args.save_every) == 0 or step == args.steps:
             # Visit every field on every rank, including after a local failure.
             finite = True
             for field in solver.state:
@@ -126,10 +145,19 @@ def main():
                 raise FloatingPointError(f"Nonfinite state at step {step}")
             if comm.rank == 0:
                 print(f"step={step} sim_time={solver.sim_time:.12g}", flush=True)
+        if sparse and step < args.steps:
+            handlers = []
+            if step % args.save_every == 0:
+                handlers.extend((snapshots, restart))
+            if step % args.diagnostics_every == 0:
+                handlers.append(diagnostics)
+            if handlers:
+                solver.evaluate_handlers_now(dt=args.dt, handlers=handlers)
 
     if not solver.sim_time > start:
         raise RuntimeError("Solver time did not advance")
-    solver.evaluate_handlers_now(dt=args.dt, handlers=[snapshots, restart])
+    final_handlers = [snapshots, diagnostics, restart] if sparse else [snapshots, restart]
+    solver.evaluate_handlers_now(dt=args.dt, handlers=final_handlers)
     solver.log_stats()
     comm.Barrier()
     if comm.rank == 0:

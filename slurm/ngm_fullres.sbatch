@@ -1,0 +1,40 @@
+#!/bin/bash
+#SBATCH --account=gts-rg119
+#SBATCH --qos=embers
+#SBATCH --constraint=amd
+#SBATCH --nodes=1
+#SBATCH --cpus-per-task=1
+#SBATCH --mem=0
+set -eo pipefail
+module load anaconda3
+source "$(conda info --base)/etc/profile.d/conda.sh"
+conda activate dedalus3
+set -u
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 MPLBACKEND=Agg
+stage=$1
+run=$2
+if [[ $stage == compare ]]; then
+    exec python "$run/src/compare_ngm_fullres.py" "$run" "$3" --rtol "$4"
+fi
+models=(none ngm2 ngm4)
+task=$SLURM_ARRAY_TASK_ID
+model=${models[task % 3]}
+dt=$5
+steps=$7
+fields=$8
+diagnostics=$9
+variant=standard
+if [[ $stage == test && $task -ge 3 ]]; then
+    variant=half_dt
+    dt=$(python -c 'import sys; print(float(sys.argv[1])/2)' "$dt")
+    steps=$((2 * steps))
+    fields=$((2 * fields))
+    diagnostics=$((2 * diagnostics))
+fi
+out="$run/$stage/$variant/$model"
+mkdir -p "$out-work"
+cd "$out-work"
+exec mpiexec -n "$SLURM_NTASKS" python -m mpi4py "$run/src/run_ngm_pilot.py" \
+    --model "$model" --nx 4096 --nz 1536 --checkpoint "$3" --index "$4" \
+    --dt "$dt" --delta "$6" --steps "$steps" --save-every "$fields" \
+    --diagnostics-every "$diagnostics" --output "$out"

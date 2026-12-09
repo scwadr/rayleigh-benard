@@ -22,7 +22,7 @@ Detailed guides live in `docs/`:
 - [Gauss recovery and Copy2 discovery port](docs/gauss.md)
 - [Copy2 sweeps and archive validation](docs/sweeps.md)
 - [Model comparison and stress diagnostics](docs/diagnostics.md)
-- [Dedalus a posteriori design and operator checks](docs/dedalus.md)
+- [Full-resolution Dedalus restart test and DNS/NGM workflow](docs/dedalus.md#full-resolution-unfiltered-restart-on-pace)
 
 ## 1. Get the repository and choose storage
 

@@ -1,8 +1,79 @@
 # A posteriori benchmarks in Dedalus
 
-This is an implementation design based on the current solver, archived models,
-the repository paper (Sections 3.2-3.4), and Dedalus v3 documentation. It is not a
-validated LES implementation. No scientific programs were run locally.
+## Full-resolution unfiltered restart on PACE
+
+From the repository root on PACE, submit the full-resolution restart and
+timestep test with this command.
+
+```bash
+bash slurm/submit_ngm_fullres.sh test
+```
+
+To submit the test, dependent production simulations, and final comparison
+together, use this command. Each submission creates a new workflow directory.
+The full workflow runs its own test.
+
+```bash
+bash slurm/submit_ngm_fullres.sh full
+```
+
+Both commands print the job IDs and the archive directory under
+`/storage/scratch1/2/ashelestov3/ngm-fullres/`. The default input is write
+index 0 of `/storage/scratch1/2/ashelestov3/check_paper_stabilized/check_paper_stabilized_s1.h5`,
+the full-state checkpoint used by the paper production driver. The stabilization
+script can write a checkpoint during error cleanup, so select an input from a
+successful DNS job. Keep the input and any HDF5 shard files available through
+the comparison. Set `CHECKPOINT` and `WRITE_INDEX` to select a different fixed write.
+
+Each simulation loads the complete Dedalus state directly on the 4096 by 1536
+Fourier/Chebyshev grid. The DNS control (`none`), NGM2, and NGM4 use the same
+unfiltered velocity and buoyancy, pressure and tau restart fields, stress-free
+walls, domain 4 by 1, Ra=1e8, Pr=1, RK443, and dealiasing factor 2. The paper
+production script uses factor 1.5. Here factor 2 is shared across all trajectories.
+NGM2 and NGM4 act in both equations with physical width 0.03712011342456736.
+
+| Stage | Default execution | Result |
+| --- | --- | --- |
+| Restart test | Array 0–2 runs DNS, NGM2, NGM4 for 10 steps at 1e-5. Array 3–5 repeats them for 20 steps at 5e-6. | Validates checkpoint identity, initial fields, matched output times, finite diagnostics, and timestep sensitivity at elapsed time 0.0001. |
+| Test comparison | Uses the half-step solution as reference for each model. | Writes `test/comparison/field_errors.csv` and `report.json`. A nonzero exit prevents dependent production jobs from starting. |
+| Production | Three independent restarts from the original input, 10,000 steps at 1e-5. | Advances 0.1 free-fall time units. Writes scalars every 100 steps, fields and restart sets every 1,000 steps, and final output. |
+| DNS comparison | Uses the `none` trajectory at each matching snapshot time. | Writes `production/comparison/` with field errors, transport time series, late-window means and four block means, final field panels and horizontal mean wind profiles. |
+
+The test uses physical-volume relative L2 errors in velocity and in the
+buoyancy fluctuation `theta = b - (1-z)`. Horizontal integration uses uniform
+weights and vertical integration uses Fejér quadrature on Chebyshev-Gauss nodes.
+The initial fields must agree to 1e-12 relative error. The default test threshold
+of 1e-4 for timestep sensitivity is an adjustable operating choice. Production
+reports the model–DNS differences without imposing that threshold. The volume
+Nusselt number includes the vertical modeled buoyancy flux. The four means divide
+the second half of the run into equal time blocks to show variation. Establishing
+stationarity requires examining the time series over a suitable physical duration.
+
+To change duration or cadence, set the controls on the submission command, for example
+
+```bash
+DT=5e-6 TEST_STEPS=20 STEPS=20000 FIELD_EVERY=2000 DIAG_EVERY=200 \
+  bash slurm/submit_ngm_fullres.sh full
+```
+
+`DELTA`, `TEST_RTOL`, `MPI_RANKS`, `WALLTIME`, and `OUTPUT_ROOT` are also
+configurable. The simulation request defaults to one AMD node, 64 MPI ranks,
+node memory and eight hours per array element. Use the measured test runtime
+and memory on PACE to size production. Record the printed directory as `run`
+to check the submitted jobs and results:
+
+```bash
+cat "$run/jobs.txt"
+sacct -X -j "$(awk '{print $NF}' "$run/jobs.txt" | paste -sd,)" --format=JobID,State,ExitCode,Elapsed
+cat "$run/test/comparison/report.json"
+cat "$run/production/comparison/report.json"   # full workflow
+```
+
+Each comparison writes its own `COMPLETE` after successful analysis. For a
+failed simulation inspect its `ngm_*.out` in the printed directory. For a failed
+timestep test inspect `field_errors.csv` and the comparison log before choosing
+another timestep. Each workflow archives the submitted source, logs and per-run
+settings. Retain the complete HDF5 output directories together with their shards.
 
 ## NGM2/NGM4 exploration: concrete first implementation
 
@@ -71,7 +142,7 @@ the pilot grid with the same geometry and boundary conditions. The index selects
 a write within the file. Prepare the DNS filter and constrained projection
 separately before using this option for a DNS comparison.
 
-### Suggested pilot matrix
+### Suggested coarse-grid pilot matrix
 
 Use the existing physical width `Delta = 0.03712011342456736` (the archived
 `Delta/ell_i=0.4` point) for the first pilot. Keep Delta fixed in physical units

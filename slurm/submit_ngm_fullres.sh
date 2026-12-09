@@ -1,0 +1,56 @@
+#!/bin/bash
+# Submit from the repository root on PACE.
+set -euo pipefail
+mode=${1:-test}
+case "$mode" in
+    test|full) ;;
+    *) echo "Usage: bash slurm/submit_ngm_fullres.sh {test|full}" >&2; exit 2 ;;
+esac
+scratch=/storage/scratch1/2/ashelestov3
+input=$(realpath -e "${CHECKPOINT:-$scratch/check_paper_stabilized/check_paper_stabilized_s1.h5}")
+root=${OUTPUT_ROOT:-$scratch/ngm-fullres}
+mkdir -p "$root"
+run=$(mktemp -d "$(realpath "$root")/workflow_XXXXXXXX")
+mkdir "$run/src"
+cp dedalus/{ngm_closures,run_ngm_pilot,compare_ngm_fullres}.py slurm/{ngm_fullres.sbatch,submit_ngm_fullres.sh} "$run/src/"
+git rev-parse HEAD > "$run/repository-commit.txt"
+index=${WRITE_INDEX:-0}
+if ! [[ $index =~ ^[0-9]+$ ]]; then
+    echo "WRITE_INDEX must identify a fixed, nonnegative write in the source file" >&2
+    exit 2
+fi
+dt=${DT:-1e-5}
+delta=${DELTA:-0.03712011342456736}
+tol=${TEST_RTOL:-1e-4}
+echo "Workflow directory: $run"
+
+submit() {
+    local id
+    id=$(sbatch --parsable --chdir="$run" --output="$run/%x-%A_%a.out" "$@") || return 1
+    echo "${id%%;*}"
+}
+worker="$run/src/ngm_fullres.sbatch"
+simulate() {
+    local stage=$1 steps=$2 fields=$3 diagnostics=$4 array=$5
+    shift 5
+    submit --job-name="ngm_$stage" --array="$array" \
+        --ntasks="${MPI_RANKS:-64}" --time="${WALLTIME:-08:00:00}" "$@" \
+        "$worker" "$stage" "$run" "$input" "$index" "$dt" "$delta" "$steps" "$fields" "$diagnostics"
+}
+compare() {
+    submit --job-name="ngm_check_$1" --ntasks=1 --mem=16G --time=01:00:00 \
+        --dependency="afterok:$2" --kill-on-invalid-dep=yes "$worker" compare "$run" "$1" "$tol"
+}
+
+test_steps=${TEST_STEPS:-10}
+test_job=$(simulate test "$test_steps" "$test_steps" "$test_steps" 0-5)
+echo "test array $test_job" | tee -a "$run/jobs.txt"
+gate=$(compare test "$test_job")
+echo "test comparison $gate" | tee -a "$run/jobs.txt"
+if [[ $mode == full ]]; then
+    prod=$(simulate production "${STEPS:-10000}" "${FIELD_EVERY:-1000}" "${DIAG_EVERY:-100}" 0-2 \
+        --dependency="afterok:$gate" --kill-on-invalid-dep=yes)
+    echo "production array $prod" | tee -a "$run/jobs.txt"
+    analysis=$(compare production "$prod")
+    echo "production comparison $analysis" | tee -a "$run/jobs.txt"
+fi
