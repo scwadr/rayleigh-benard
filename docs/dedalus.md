@@ -29,32 +29,47 @@ changing the velocity tests that they track live fields. Coupled, uncoupled,
 and zero-closure cases are included. This checks operators, not RK integration,
 LES stability, wall-filter commutation, or agreement with filtered DNS.
 
-For a new driver alongside `dedalus/paper-test/rayleigh_benard.py`, make the parent
-`dedalus/` directory importable and insert the builder before creating the IVP:
+### Run the time-stepping pilot on PACE
 
-```python
-from ngm_closures import build_ngm
+From the repository root submit the three independent trajectories together.
 
-sgs = build_ngm(d3, coords, u, b, ex, ez, delta=physical_delta,
-                stress_model='ngm4', scalar_model='ngm4')
-sgs_force = sgs['sgs_force']
-sgs_scalar_force = sgs['sgs_scalar_force']
-
-problem = d3.IVP([p, b, u, tau_p, tau_b1, tau_b2, tau_u1, tau_u2],
-                 namespace=locals())
-problem.add_equation('trace(grad_u) + tau_p = 0')
-problem.add_equation('dt(b) - kappa*div(grad_b) + lift(tau_b2) = -u@grad(b) + sgs_scalar_force')
-problem.add_equation('dt(u) - nu*div(grad_u) + grad(p) - b*ez + lift(tau_u2) = -u@grad(u) + sgs_force')
-# Retain the pressure gauge and the existing boundary constraints for the pilot;
-# their compatibility with the selected wall-filter model still needs review.
-# Add sgs entries as analysis tasks after creating the solver/file handler.
+```bash
+job=$(sbatch --parsable slurm/run_ngm_pilot.sbatch)
+job=${job%%;*}
+sacct -j "$job" -X --format=JobID,State,ExitCode,Elapsed
 ```
 
-This preserves the existing implicit viscous operator and evaluates SGS terms
-explicitly on evolving fields. Inserting third spatial derivatives through the
-NGM4 force into a bounded-domain RHS does not establish a well-posed or stable
-continuous closure. Operator checks must precede controlled short runs; retaining
-the original numerical tau fields is not a proof of a suitable NGM4 wall treatment.
+Array indices 0, 1 and 2 evolve the coarse baseline, NGM2 and NGM4 respectively.
+The job loads Anaconda and activates `dedalus3`. The driver advances both
+momentum and buoyancy using RK443 on a 512-by-256 grid with dealiasing 2.
+The default 100 steps of size 1e-5 cover 0.001 free-fall time units. Every
+member starts from the same analytic convection roll with stress-free,
+impermeable walls and a fixed-wall buoyancy perturbation. This short run
+exercises feedback. A turbulent DNS comparison requires a separately prepared
+common initial state and synchronized references.
+
+After all three elements finish, look for three COMPLETED states, zero exit
+codes and a completion line in each log.
+
+```bash
+scratch=/storage/scratch1/2/ashelestov3
+grep -H 'NGM pilot COMPLETE' "$scratch"/rb_ngm_pilot-"${job}"_*.out
+```
+
+Each completion line identifies a fresh run directory. It contains the settings,
+driver and closure sources, HDF5 snapshots (including kinetic energy, volume
+Nusselt number, divergence and active closure terms), a final full-state
+checkpoint, and a `COMPLETE` file recording the final time and step count.
+The driver checks all state fields for finite values at the output cadence and
+after the final step. Compare model trajectories at matching physical times.
+
+For a timestep sensitivity run with the same duration use
+`sbatch slurm/run_ngm_pilot.sbatch --dt 5e-6 --steps 200 --save-every 20`.
+For a prepared initial state pass `--checkpoint /absolute/path/to/state_s1.h5
+--index -1` to the batch script. Supply a full scale-one Dedalus checkpoint on
+the pilot grid with the same geometry and boundary conditions. The index selects
+a write within the file. Prepare the DNS filter and constrained projection
+separately before using this option for a DNS comparison.
 
 ### Suggested pilot matrix
 
@@ -139,10 +154,7 @@ equation; do not remove its trace in just one member of a comparison.
   spectra/profiles, dissipation, divergence, SGS transfer and budget residuals.
   Save full restart state independently for each model and retain failure logs.
 
-The builder and verification script passed static Python compilation and
-whitespace review only. The analytic check and any solver integration remain
-unexecuted until run on PACE. A passing analytic check is a prerequisite, not
-a completed a posteriori validation.
+PACE operator job 16663127 reported PASS for the analytic checks. The pilot's time-stepping results require separate PACE runs.
 
 ## What must evolve
 
