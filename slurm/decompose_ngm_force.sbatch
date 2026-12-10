@@ -6,7 +6,7 @@
 #SBATCH --nodes=1
 #SBATCH --ntasks=64
 #SBATCH --cpus-per-task=1
-#SBATCH --mem=0
+#SBATCH --mem=128G
 #SBATCH --time=00:30:00
 #SBATCH --output=/storage/scratch1/2/ashelestov3/%x-%j.out
 set -eo pipefail
