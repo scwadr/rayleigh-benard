@@ -166,32 +166,13 @@ def main():
         (out / "settings.json").write_text(json.dumps(settings, indent=2))
 
     if args.padding_test:
-        from decompose_ngm_force import measure_velocity
-        # Evaluate every phase with the same product padding as the archived diagnostic.
-        mx = d3.RealFourier(coords["x"], size=args.nx, bounds=(0, 4), dealias=2)
-        mz = d3.ChebyshevT(coords["z"], size=args.nz, bounds=(0, 1), dealias=2)
-        measured_u = dist.VectorField(coords, bases=(mx, mz))
-        dummy_b = dist.Field(bases=(mx, mz))
-
-        def measure_phase(label):
-            # Transform a copy: measuring must not modify the solver's live layout.
-            measured_u["c"] = u.copy()["c"]
-            result = measure_velocity(measured_u, dummy_b, coords, dist, mx, mz, args.delta, label)
+        def capture_phase(label):
+            # Preserve the live coefficients before any checkpoint grid round trip.
+            np.save(out / f"{label}_rank{comm.rank}.npy", u.copy()["c"], allow_pickle=False)
             if comm.rank == 0:
-                result.update(phase=label, sim_time=float(solver.sim_time),
-                              evolution_padding=padding, diagnostic_padding=2)
-                (out / f"{label}.json").write_text(json.dumps(result, indent=2, allow_nan=False))
-                walls = result["wall_residuals"]
-                peaks = result["peaks"]
-                print(f"padding={padding} phase={label} time={solver.sim_time:.12g} "
-                      f"dz_ux_bottom={walls['dz_ux_wall_0']:.8e} dz_ux_top={walls['dz_ux_wall_1']:.8e} "
-                      f"force={peaks['NGM4']['signed_peak']:+.8e} "
-                      f"Hzz_dx={peaks['Hzz_dx']['at_ngm4_peak']:+.8e} "
-                      f"Hzz_dz={peaks['Hzz_dz']['at_ngm4_peak']:+.8e}", flush=True)
-            if not all(check["passed"] for check in result["reconstruction"].values()):
-                raise RuntimeError(f"Force reconstruction failed during {label}")
+                (out / f"{label}_time.json").write_text(json.dumps(float(solver.sim_time)))
 
-        measure_phase("initial")
+        capture_phase("initial")
 
     sparse = args.diagnostics_every is not None
     if sparse:
@@ -241,7 +222,7 @@ def main():
     for step in range(1, args.steps + 1):
         solver.step(args.dt)
         if args.padding_test:
-            measure_phase("in_memory")
+            capture_phase("in_memory")
         if args.trace_state or step % (args.diagnostics_every or args.save_every) == 0 or step == args.steps:
             check_state(solver, comm, step, args.trace_state)
         if args.trace_terms:
@@ -265,12 +246,13 @@ def main():
         solver.load_state(out / "checkpoint/checkpoint_s1.h5", index=0)
         if solver.sim_time != final_time or solver.iteration != final_iteration:
             raise ValueError("Reloaded checkpoint time or iteration differs from the completed step")
-        measure_phase("reloaded")
+        capture_phase("reloaded")
     if comm.rank == 0:
         result = dict(model=args.model, steps=args.steps, final_time=float(solver.sim_time),
                       integration_and_output_seconds=MPI.Wtime() - loop_start)
-        (out / "COMPLETE").write_text(json.dumps(result, indent=2))
-        print(f"NGM pilot COMPLETE {out}", flush=True)
+        marker = "EVOLVED" if args.padding_test else "COMPLETE"
+        (out / marker).write_text(json.dumps(result, indent=2))
+        print(f"NGM pilot {marker} {out}", flush=True)
 
 
 if __name__ == "__main__":

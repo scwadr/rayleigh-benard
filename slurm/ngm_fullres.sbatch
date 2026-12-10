@@ -51,7 +51,14 @@ fi
 out="$run/$stage/$variant/$model"
 mkdir -p "$out-work"
 cd "$out-work"
-exec mpiexec -n "$SLURM_NTASKS" python -m mpi4py "$run/src/run_ngm_pilot.py" \
+mpiexec -n "$SLURM_NTASKS" python -m mpi4py "$run/src/run_ngm_pilot.py" \
     --model "$model" --nx 4096 --nz 1536 --checkpoint "$3" --index "$4" \
     --dt "$dt" --delta "$6" --steps "$steps" --save-every "$fields" \
     --diagnostics-every "$diagnostics" --output "$out" "${trace_args[@]}"
+if [[ $stage == diagnose-padding ]]; then
+    for phase in initial in_memory reloaded; do
+        mpiexec -n "$SLURM_NTASKS" python -m mpi4py "$run/src/decompose_ngm_force.py" \
+            "$out" "$out/$phase.json" --padding-phase "$phase"
+    done
+    cp "$out/EVOLVED" "$out/COMPLETE"
+fi

@@ -47,7 +47,7 @@ if [[ $mode == diagnose-padding ]]; then
     dt=${DT:-1e-6}
     MPI_RANKS=${MPI_RANKS:-8}
     WALLTIME=${WALLTIME:-00:30:00}
-    job=$(simulate "$mode" 1 1 1 0-1 --mem="${MEMORY:-128G}")
+    job=$(simulate "$mode" 1 1 1 0-1 --mem="${MEMORY:-256G}")
     echo "padding test array $job" | tee -a "$run/jobs.txt"
     exit 0
 fi

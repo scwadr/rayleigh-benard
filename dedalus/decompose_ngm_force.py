@@ -148,11 +148,48 @@ def measure_velocity(u, b, coords, dist, xb, zb, delta, branch):
                 largest_term_at_ngm4_peak=largest, wall_residuals=walls)
 
 
+def measure_padding_phase(path, label, output):
+    settings = json.loads((path / "settings.json").read_text())
+    time = json.loads((path / f"{label}_time.json").read_text())
+    coords = d3.CartesianCoordinates("x", "z")
+    dist = d3.Distributor(coords, dtype=np.float64)
+    comm = dist.comm
+    if comm.size != settings["mpi_size"]:
+        raise ValueError("Use the MPI rank count that wrote the coefficient shards")
+    xb = d3.RealFourier(coords["x"], size=settings["nx"], bounds=(0, 4), dealias=2)
+    zb = d3.ChebyshevT(coords["z"], size=settings["nz"], bounds=(0, 1), dealias=2)
+    u = dist.VectorField(coords, bases=(xb, zb))
+    b = dist.Field(bases=(xb, zb))
+    coeff = np.load(path / f"{label}_rank{comm.rank}.npy", allow_pickle=False, mmap_mode="r")
+    if coeff.shape != u["c"].shape:
+        raise ValueError("Coefficient layout differs from captured velocity")
+    u["c"] = coeff
+    del coeff
+    result = measure_velocity(u, b, coords, dist, xb, zb, settings["delta"], label)
+    if comm.rank == 0:
+        padding = settings["dealias"]
+        result.update(phase=label, sim_time=time, evolution_padding=padding, diagnostic_padding=2)
+        with output.open("x") as stream:
+            json.dump(result, stream, indent=2, allow_nan=False)
+        walls, peaks = result["wall_residuals"], result["peaks"]
+        print(f"padding={padding} phase={label} time={time:.12g} "
+              f"dz_ux_bottom={walls['dz_ux_wall_0']:.8e} dz_ux_top={walls['dz_ux_wall_1']:.8e} "
+              f"force={peaks['NGM4']['signed_peak']:+.8e} "
+              f"Hzz_dx={peaks['Hzz_dx']['at_ngm4_peak']:+.8e} "
+              f"Hzz_dz={peaks['Hzz_dz']['at_ngm4_peak']:+.8e}", flush=True)
+    if not all(check["passed"] for check in result["reconstruction"].values()):
+        raise RuntimeError(f"Force reconstruction failed during {label}")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("workflow", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--padding-phase", choices=("initial", "in_memory", "reloaded"))
     args = parser.parse_args()
+    if args.padding_phase:
+        measure_padding_phase(args.workflow, args.padding_phase, args.output)
+        return
     branches = ("momentum", "buoyancy")
     paths = {branch: args.workflow / "diagnose-feedback" / branch / "ngm4" for branch in branches}
     settings = {branch: json.loads((path / "settings.json").read_text()) for branch, path in paths.items()}

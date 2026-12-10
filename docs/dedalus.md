@@ -121,7 +121,12 @@ residuals and peak coordinates. Inspect the six summary lines in the submitted
 directory with `grep -h '^padding=' "$run"/ngm_diagnose-padding-*.out`.
 Compare the two initial rows first, then compare in-memory rows across runs
 and the in-memory/reloaded pair within each run. A successful one-step job
-indicates diagnostic completion only. Defaults are eight ranks, 128 GiB and
+indicates diagnostic completion only. The solver captures rank-local float64
+velocity coefficients at the three measurement points. Each phase is analyzed
+in a fresh MPI process after the solver exits. This keeps the RK solver and
+the full Hessian reconstruction out of memory at the same time. The EVOLVED
+marker records successful capture and reload; COMPLETE follows all three
+reconstructions. Defaults are eight ranks, 256 GiB and
 30 minutes per task; MPI_RANKS, MEMORY and WALLTIME override those requests.
 
 To submit the test, dependent production simulations, and final comparison
