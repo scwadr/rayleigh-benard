@@ -103,6 +103,27 @@ numerical finding to investigate before interpreting the separate terms.
 Small endpoint residuals establish the imposed velocity conditions on the
 saved field; they do not measure the accuracy of its higher derivatives.
 
+To vary padding during evolution, submit the paired one-step test from the
+repository root. Both tasks use the same unfiltered checkpoint write, RK443,
+4096 by 1536 modes, physical width, and momentum-only NGM4 at dt=1e-6.
+
+```bash
+bash slurm/submit_ngm_fullres.sh diagnose-padding
+```
+
+Array tasks 0 and 1 evolve with padding 1.5 and 2.0 respectively. Each task
+copies the velocity coefficients onto a common factor-2 diagnostic basis and
+measures both wall residuals and the signed Hzz force contributions at the
+full-force peak. Reports are written at restart (`initial.json`), immediately
+after RK443 and before final output (`in_memory.json`), and after loading the
+new full checkpoint (`reloaded.json`). All phases include reconstruction
+residuals and peak coordinates. Inspect the six summary lines in the submitted
+directory with `grep -h '^padding=' "$run"/ngm_diagnose-padding-*.out`.
+Compare the two initial rows first, then compare in-memory rows across runs
+and the in-memory/reloaded pair within each run. A successful one-step job
+indicates diagnostic completion only. Defaults are eight ranks, 128 GiB and
+30 minutes per task; MPI_RANKS, MEMORY and WALLTIME override those requests.
+
 To submit the test, dependent production simulations, and final comparison
 together, use this command. Each submission creates a new workflow directory.
 The full workflow runs its own test.

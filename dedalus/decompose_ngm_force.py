@@ -49,9 +49,15 @@ def analyze(path, settings, branch, coords, dist, xb, zb):
             raise ValueError(f"Unexpected checkpoint velocity shape {velocity.shape}")
         slices = dist.grid_layout.slices(domain=u.domain, scales=1)
         u["g"] = velocity[(0, slice(None), *slices)]
+    result = measure_velocity(u, b, coords, dist, xb, zb, settings["delta"], branch)
+    return dict(checkpoint=str(filename), sim_time=time, **result)
+
+
+def measure_velocity(u, b, coords, dist, xb, zb, delta, branch):
+    comm = dist.comm
     ex, ez = coords.unit_vector_fields(dist)
     x, z = dist.local_grids(xb, zb, scales=2)
-    operators = {model: build_ngm(d3, coords, u, b, ex, ez, delta=settings["delta"],
+    operators = {model: build_ngm(d3, coords, u, b, ex, ez, delta=delta,
                                   stress_model=model, scalar_model="none")
                  for model in ("ngm2", "ngm4")}
     total = values(operators["ngm4"]["sgs_force"])
@@ -120,7 +126,7 @@ def analyze(path, settings, branch, coords, dist, xb, zb):
             hx, hz = hessian(ux, axes), hessian(w, axes)
             # tau_ij^(4) = Delta^4/288 * sum_ab (d_ab u_i)(d_ab u_j).
             contracted = hx if axis == "x" else hz
-            coefficient = settings["delta"]**4 * multiplicity / 288
+            coefficient = delta**4 * multiplicity / 288
             term = np.stack([
                 -values(d3.Differentiate(coefficient * (h * contracted), coords[axis]))
                 for h in (hx, hz)
@@ -138,7 +144,7 @@ def analyze(path, settings, branch, coords, dist, xb, zb):
         print(f"{branch}: largest contribution at reconstructed NGM4 peak = {largest} "
               f"({rows[largest]['at_ngm4_peak']:+.8e} of {total_peak['signed_peak']:+.8e})",
               flush=True)
-    return dict(checkpoint=str(filename), sim_time=time, peaks=rows, reconstruction=checks,
+    return dict(peaks=rows, reconstruction=checks,
                 largest_term_at_ngm4_peak=largest, wall_residuals=walls)
 
 

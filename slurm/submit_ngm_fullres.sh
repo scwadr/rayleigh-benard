@@ -3,8 +3,8 @@
 set -euo pipefail
 mode=${1:-test}
 case "$mode" in
-    test|full|diagnose|diagnose-dns|diagnose-feedback) ;;
-    *) echo "Usage: bash slurm/submit_ngm_fullres.sh {test|full|diagnose|diagnose-dns|diagnose-feedback}" >&2; exit 2 ;;
+    test|full|diagnose|diagnose-dns|diagnose-feedback|diagnose-padding) ;;
+    *) echo "Usage: bash slurm/submit_ngm_fullres.sh {test|full|diagnose|diagnose-dns|diagnose-feedback|diagnose-padding}" >&2; exit 2 ;;
 esac
 scratch=/storage/scratch1/2/ashelestov3
 input=$(realpath -e "${CHECKPOINT:-$scratch/check_paper_stabilized/check_paper_stabilized_s1.h5}")
@@ -42,6 +42,15 @@ compare() {
         --dependency="afterok:$2" --kill-on-invalid-dep=yes "$worker" compare "$run" "$1" "$tol"
 }
 
+if [[ $mode == diagnose-padding ]]; then
+    cp dedalus/decompose_ngm_force.py "$run/src/"
+    dt=${DT:-1e-6}
+    MPI_RANKS=${MPI_RANKS:-8}
+    WALLTIME=${WALLTIME:-00:30:00}
+    job=$(simulate "$mode" 1 1 1 0-1 --mem="${MEMORY:-128G}")
+    echo "padding test array $job" | tee -a "$run/jobs.txt"
+    exit 0
+fi
 if [[ $mode == diagnose* ]]; then
     steps=${TRACE_STEPS:-8}
     tasks=1-2

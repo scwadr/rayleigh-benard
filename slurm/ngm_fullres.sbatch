@@ -35,6 +35,11 @@ elif [[ $stage == diagnose-feedback ]]; then
     variant=${branches[task]}
     trace_args+=(--trace-state --trace-terms --feedback "$variant")
     echo "NGM4 active feedback: $variant"
+elif [[ $stage == diagnose-padding ]]; then
+    model=ngm4
+    paddings=(1.5 2.0)
+    variant=${paddings[task]}
+    trace_args+=(--feedback momentum --padding-test "$variant")
 fi
 if [[ $stage == test && $task -ge 3 ]]; then
     variant=half_dt

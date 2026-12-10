@@ -73,9 +73,14 @@ def main():
     parser.add_argument("--diagnostics-every", type=int, help="Use sparse u/b/vorticity snapshots and separate scalar diagnostics")
     parser.add_argument("--trace-state", action="store_true", help="Check the restart and every step; log velocity and buoyancy maxima")
     parser.add_argument("--trace-terms", action="store_true", help="Log SGS and advective peaks at the restart and each finite step")
+    parser.add_argument("--padding-test", type=float, choices=(1.5, 2.0),
+                        help="Run one momentum-only NGM4 step at this evolution padding")
     parser.add_argument("--checkpoint", type=Path, help="Prepared same-grid Dedalus state")
     parser.add_argument("--index", type=int, default=-1, help="Write index within checkpoint")
     args = parser.parse_args()
+    if args.padding_test and (args.steps != 1 or args.model != "ngm4" or args.feedback != "momentum"
+                              or not args.checkpoint or not args.diagnostics_every):
+        parser.error("padding-test requires a checkpoint, one NGM4 momentum step and diagnostics-every")
     if min(args.steps, args.save_every) < 1 or not math.isfinite(args.dt) or args.dt <= 0:
         parser.error("steps, save-every and dt must be positive, and dt must be finite")
     if args.nx < 8 or args.nx % 2 or args.nz < 8:
@@ -92,8 +97,9 @@ def main():
         for src in (Path(__file__), Path(__file__).with_name("ngm_closures.py")):
             shutil.copy2(src, out / src.name)
     comm.Barrier()
-    xb = d3.RealFourier(coords["x"], size=args.nx, bounds=(0, 4), dealias=2)
-    zb = d3.ChebyshevT(coords["z"], size=args.nz, bounds=(0, 1), dealias=2)
+    padding = args.padding_test or 2
+    xb = d3.RealFourier(coords["x"], size=args.nx, bounds=(0, 4), dealias=padding)
+    zb = d3.ChebyshevT(coords["z"], size=args.nz, bounds=(0, 1), dealias=padding)
     bases = (xb, zb)
     p = dist.Field(name="p", bases=bases)
     b = dist.Field(name="b", bases=bases)
@@ -155,9 +161,37 @@ def main():
                         initialization=initial, start_time=start, Ra=ra, Pr=pr,
                         diagnostics_every=args.diagnostics_every, trace_state=args.trace_state,
                         trace_terms=args.trace_terms, stress_model=stress_model, scalar_model=scalar_model,
-                        domain=[4, 1], dealias=2, timestepper="RK443",
+                        domain=[4, 1], dealias=padding, timestepper="RK443",
                         dedalus_version=dedalus.__version__, mpi_size=comm.size)
         (out / "settings.json").write_text(json.dumps(settings, indent=2))
+
+    if args.padding_test:
+        from decompose_ngm_force import measure_velocity
+        # Evaluate every phase with the same product padding as the archived diagnostic.
+        mx = d3.RealFourier(coords["x"], size=args.nx, bounds=(0, 4), dealias=2)
+        mz = d3.ChebyshevT(coords["z"], size=args.nz, bounds=(0, 1), dealias=2)
+        measured_u = dist.VectorField(coords, bases=(mx, mz))
+        dummy_b = dist.Field(bases=(mx, mz))
+
+        def measure_phase(label):
+            # Transform a copy: measuring must not modify the solver's live layout.
+            measured_u["c"] = u.copy()["c"]
+            result = measure_velocity(measured_u, dummy_b, coords, dist, mx, mz, args.delta, label)
+            if comm.rank == 0:
+                result.update(phase=label, sim_time=float(solver.sim_time),
+                              evolution_padding=padding, diagnostic_padding=2)
+                (out / f"{label}.json").write_text(json.dumps(result, indent=2, allow_nan=False))
+                walls = result["wall_residuals"]
+                peaks = result["peaks"]
+                print(f"padding={padding} phase={label} time={solver.sim_time:.12g} "
+                      f"dz_ux_bottom={walls['dz_ux_wall_0']:.8e} dz_ux_top={walls['dz_ux_wall_1']:.8e} "
+                      f"force={peaks['NGM4']['signed_peak']:+.8e} "
+                      f"Hzz_dx={peaks['Hzz_dx']['at_ngm4_peak']:+.8e} "
+                      f"Hzz_dz={peaks['Hzz_dz']['at_ngm4_peak']:+.8e}", flush=True)
+            if not all(check["passed"] for check in result["reconstruction"].values()):
+                raise RuntimeError(f"Force reconstruction failed during {label}")
+
+        measure_phase("initial")
 
     sparse = args.diagnostics_every is not None
     if sparse:
@@ -206,6 +240,8 @@ def main():
     loop_start = MPI.Wtime()
     for step in range(1, args.steps + 1):
         solver.step(args.dt)
+        if args.padding_test:
+            measure_phase("in_memory")
         if args.trace_state or step % (args.diagnostics_every or args.save_every) == 0 or step == args.steps:
             check_state(solver, comm, step, args.trace_state)
         if args.trace_terms:
@@ -224,6 +260,12 @@ def main():
     final_handlers = [snapshots, diagnostics, restart] if sparse else [snapshots, restart]
     solver.evaluate_handlers_now(dt=args.dt, handlers=final_handlers)
     comm.Barrier()
+    if args.padding_test:
+        final_time, final_iteration = solver.sim_time, solver.iteration
+        solver.load_state(out / "checkpoint/checkpoint_s1.h5", index=0)
+        if solver.sim_time != final_time or solver.iteration != final_iteration:
+            raise ValueError("Reloaded checkpoint time or iteration differs from the completed step")
+        measure_phase("reloaded")
     if comm.rank == 0:
         result = dict(model=args.model, steps=args.steps, final_time=float(solver.sim_time),
                       integration_and_output_seconds=MPI.Wtime() - loop_start)
