@@ -4,7 +4,7 @@
 #SBATCH --qos=embers
 #SBATCH --constraint=amd
 #SBATCH --nodes=1
-#SBATCH --ntasks=64
+#SBATCH --ntasks=8
 #SBATCH --cpus-per-task=1
 #SBATCH --mem=128G
 #SBATCH --time=00:30:00
