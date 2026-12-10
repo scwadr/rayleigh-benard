@@ -75,9 +75,13 @@ def main():
     parser.add_argument("--trace-terms", action="store_true", help="Log SGS and advective peaks at the restart and each finite step")
     parser.add_argument("--padding-test", type=float, choices=(1.5, 2.0),
                         help="Run one momentum-only NGM4 step at this evolution padding")
+    parser.add_argument("--stage-test", action="store_true", help="Capture RK443 stages at padding 1.5")
     parser.add_argument("--checkpoint", type=Path, help="Prepared same-grid Dedalus state")
     parser.add_argument("--index", type=int, default=-1, help="Write index within checkpoint")
     args = parser.parse_args()
+    if args.stage_test and (args.padding_test or args.steps != 1 or not args.checkpoint
+                            or args.model not in ("none", "ngm4") or args.feedback != "momentum"):
+        parser.error("stage-test requires one momentum-only or DNS checkpoint step")
     if args.padding_test and (args.steps != 1 or args.model != "ngm4" or args.feedback != "momentum"
                               or not args.checkpoint or not args.diagnostics_every):
         parser.error("padding-test requires a checkpoint, one NGM4 momentum step and diagnostics-every")
@@ -97,7 +101,7 @@ def main():
         for src in (Path(__file__), Path(__file__).with_name("ngm_closures.py")):
             shutil.copy2(src, out / src.name)
     comm.Barrier()
-    padding = args.padding_test or 2
+    padding = 1.5 if args.stage_test else (args.padding_test or 2)
     xb = d3.RealFourier(coords["x"], size=args.nx, bounds=(0, 4), dealias=padding)
     zb = d3.ChebyshevT(coords["z"], size=args.nz, bounds=(0, 1), dealias=padding)
     bases = (xb, zb)
@@ -165,14 +169,15 @@ def main():
                         dedalus_version=dedalus.__version__, mpi_size=comm.size)
         (out / "settings.json").write_text(json.dumps(settings, indent=2))
 
-    if args.padding_test:
+    if args.padding_test or args.stage_test:
         def capture_phase(label):
             # Preserve the live coefficients before any checkpoint grid round trip.
             np.save(out / f"{label}_rank{comm.rank}.npy", u.copy()["c"], allow_pickle=False)
             if comm.rank == 0:
                 (out / f"{label}_time.json").write_text(json.dumps(float(solver.sim_time)))
 
-        capture_phase("initial")
+        if args.padding_test:
+            capture_phase("initial")
 
     sparse = args.diagnostics_every is not None
     if sparse:
@@ -220,7 +225,32 @@ def main():
         solver.evaluate_handlers_now(dt=args.dt, handlers=[snapshots, diagnostics])
     loop_start = MPI.Wtime()
     for step in range(1, args.steps + 1):
-        solver.step(args.dt)
+        if args.stage_test:
+            # RK443 evaluates F on completed stages 1..3 via evaluate_group,
+            # then returns the fourth stage. Only observe copies of the fields.
+            original_group = solver.evaluator.evaluate_group
+            stage = 0
+            capture_phase("stage0")
+
+            def observe_group(group, *group_args, **kw):
+                nonlocal stage
+                if group == "F":
+                    stage += 1
+                    if stage >= 4 or solver.sim_time != start + args.dt * d3.RK443.c[stage]:
+                        raise RuntimeError("Unexpected RK443 intermediate stage order or time")
+                    capture_phase(f"stage{stage}")
+                return original_group(group, *group_args, **kw)
+
+            solver.evaluator.evaluate_group = observe_group
+            try:
+                solver.step(args.dt)
+            finally:
+                solver.evaluator.evaluate_group = original_group
+            if stage != 3 or solver.sim_time != start + args.dt:
+                raise RuntimeError("Incomplete RK443 stage trace")
+            capture_phase("stage4")
+        else:
+            solver.step(args.dt)
         if args.padding_test:
             capture_phase("in_memory")
         if args.trace_state or step % (args.diagnostics_every or args.save_every) == 0 or step == args.steps:
@@ -250,7 +280,7 @@ def main():
     if comm.rank == 0:
         result = dict(model=args.model, steps=args.steps, final_time=float(solver.sim_time),
                       integration_and_output_seconds=MPI.Wtime() - loop_start)
-        marker = "EVOLVED" if args.padding_test else "COMPLETE"
+        marker = "EVOLVED" if args.padding_test or args.stage_test else "COMPLETE"
         (out / marker).write_text(json.dumps(result, indent=2))
         print(f"NGM pilot {marker} {out}", flush=True)
 

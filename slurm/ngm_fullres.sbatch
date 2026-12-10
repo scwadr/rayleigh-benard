@@ -40,6 +40,10 @@ elif [[ $stage == diagnose-padding ]]; then
     paddings=(1.5 2.0)
     variant=${paddings[task]}
     trace_args+=(--feedback momentum --padding-test "$variant")
+elif [[ $stage == diagnose-stages ]]; then
+    controls=(none ngm4)
+    model=${controls[task]}
+    trace_args+=(--feedback momentum --stage-test)
 fi
 if [[ $stage == test && $task -ge 3 ]]; then
     variant=half_dt
@@ -55,7 +59,10 @@ mpiexec -n "$SLURM_NTASKS" python -m mpi4py "$run/src/run_ngm_pilot.py" \
     --model "$model" --nx 4096 --nz 1536 --checkpoint "$3" --index "$4" \
     --dt "$dt" --delta "$6" --steps "$steps" --save-every "$fields" \
     --diagnostics-every "$diagnostics" --output "$out" "${trace_args[@]}"
-if [[ $stage == diagnose-padding ]]; then
+if [[ $stage == diagnose-stages ]]; then
+    mpiexec -n "$SLURM_NTASKS" python -m mpi4py "$run/src/trace_ngm_stages.py" "$out"
+    cp "$out/EVOLVED" "$out/COMPLETE"
+elif [[ $stage == diagnose-padding ]]; then
     for phase in initial in_memory reloaded; do
         mpiexec -n "$SLURM_NTASKS" python -m mpi4py "$run/src/decompose_ngm_force.py" \
             "$out" "$out/$phase.json" --padding-phase "$phase"

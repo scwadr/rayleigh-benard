@@ -129,6 +129,24 @@ marker records successful capture and reload; COMPLETE follows all three
 reconstructions. Defaults are eight ranks, 256 GiB and
 30 minutes per task; MPI_RANKS, MEMORY and WALLTIME override those requests.
 
+To locate the onset within RK443, use `bash slurm/submit_ngm_fullres.sh diagnose-stages`.
+Task 0 evolves DNS and task 1 evolves momentum-only NGM4, both for one step
+with evolution padding 1.5. The default timestep is 1e-6. Each captures the
+restart (stage 0), the three completed intermediate states immediately before
+their next explicit RHS evaluations, and the state returned by solver.step
+(stage 4). The observer delegates each RHS evaluation to the installed Dedalus
+implementation and checks its stage count and times. RK stage order follows
+the tableau, so the stage times need not increase monotonically.
+
+After evolution a separate MPI process measures horizontal-velocity curvature
+on a common factor-2 grid, upper-wall slip, and the absolute amplitudes of the
+eight highest vertical Chebyshev modes of horizontal velocity. Global mode
+values are maxima over horizontal real Fourier coefficients. The two fixed-x
+profiles also record peak curvature, endpoint curvature and slip, and the same
+eight modes. Compare like stages in the two `stages.json` files under
+`diagnose-stages/standard/{none,ngm4}/`. Coordinates and signed peak values
+are recorded for the moving curvature maximum.
+
 To submit the test, dependent production simulations, and final comparison
 together, use this command. Each submission creates a new workflow directory.
 The full workflow runs its own test.
