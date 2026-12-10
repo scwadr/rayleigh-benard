@@ -76,9 +76,12 @@ def main():
     parser.add_argument("--padding-test", type=float, choices=(1.5, 2.0),
                         help="Run one momentum-only NGM4 step at this evolution padding")
     parser.add_argument("--stage-test", action="store_true", help="Capture RK443 stages at padding 1.5")
+    parser.add_argument("--audit-stage1", action="store_true", help="Inspect stage-one matrix rows and stored explicit load")
     parser.add_argument("--checkpoint", type=Path, help="Prepared same-grid Dedalus state")
     parser.add_argument("--index", type=int, default=-1, help="Write index within checkpoint")
     args = parser.parse_args()
+    if args.audit_stage1 and not args.stage_test:
+        parser.error("audit-stage1 requires stage-test")
     if args.stage_test and (args.padding_test or args.steps != 1 or not args.checkpoint
                             or args.model not in ("none", "ngm4") or args.feedback != "momentum"):
         parser.error("stage-test requires one momentum-only or DNS checkpoint step")
@@ -129,11 +132,14 @@ def main():
     dux = dz(ux)
     problem = d3.IVP([p, b, u, tau_p, tau_b1, tau_b2, tau_u1, tau_u2], namespace=locals())
     problem.add_equation("trace(grad_u) + tau_p = 0")
+    momentum_eq = len(problem.eqs)
     problem.add_equation("dt(u) - nu*div(grad_u) + grad(p) - b*ez + lift(tau_u2) = -u@grad(u) + force")
     problem.add_equation("dt(b) - kappa*div(grad_b) + lift(tau_b2) = -u@grad(b) + scalar_force")
     for wall in (0, 1):
         problem.add_equation(f"b(z={wall}) = {1-wall}")
         problem.add_equation(f"w(z={wall}) = 0")
+        if wall == 1:
+            top_slip_eq = len(problem.eqs)
         problem.add_equation(f"dux(z={wall}) = 0")
     problem.add_equation("integ(p) = 0")
     solver = problem.build_solver(d3.RK443)
@@ -239,6 +245,9 @@ def main():
                     if stage >= 4 or solver.sim_time != start + args.dt * d3.RK443.c[stage]:
                         raise RuntimeError("Unexpected RK443 intermediate stage order or time")
                     capture_phase(f"stage{stage}")
+                    if args.audit_stage1 and stage == 1:
+                        from audit_stage1 import capture
+                        capture(solver, u, ex, coords, top_slip_eq, momentum_eq, args.dt, out, args.model)
                 return original_group(group, *group_args, **kw)
 
             solver.evaluator.evaluate_group = observe_group

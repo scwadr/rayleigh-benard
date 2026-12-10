@@ -552,3 +552,28 @@ Delta run, or report a time-dependent ell_i explicitly without changing Delta.
 Checked solver source, archived JSON model definitions, notebook projection
 logic, paper text, and official documentation. No Dedalus import, operator
 evaluation, scientific test, or PACE simulation was executed for this design.
+### First-stage boundary and forcing audit
+
+Submit `bash slurm/submit_ngm_fullres.sh diagnose-stage1` on PACE. Two
+one-step trajectories use the same checkpoint, 1.5 padding, and a default
+step of 1e-6. A dependent job writes `stage1_comparison.json` in the printed
+workflow directory. Each trajectory also writes `stage1_rows.json` under
+`diagnose-stage1/standard/{none,ngm4}/`.
+
+At the first intermediate RHS callback the stage-one linear solve has finished
+and the RK buffers still hold its RHS and the applied stage-zero explicit load.
+The audit identifies the upper slip equation through the solver's own
+equation-row packing. It computes the maximum absolute coefficient residual
+of `(M + dt H11 L) X1 - RHS1` on those rows. Compare
+`matrix_residual_slip_units` (divided by dt H11), `rhs_slip_units`,
+`direct_slip_coeff`, and `matrix_lhs_minus_direct_slip`. The independently
+differentiated endpoint maximum `direct_slip_grid` uses physical-space units;
+a spatial maximum can differ from a maximum over individual Fourier coefficients.
+
+The audit verifies the equation fields against the packed RK forcing buffer,
+then subtracts the converted momentum advection evaluated on each run's
+captured initial velocity. The DNS remainder provides a numerical floor.
+The comparison also differences the two actual total momentum loads pointwise
+before taking maxima, reports the initial velocity coefficient mismatch, and
+applies dt A10 to give the explicit stage-one RHS contribution. This weighted
+load is evaluated before the implicit velocity/pressure solve.
