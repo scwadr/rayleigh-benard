@@ -236,12 +236,30 @@ to these nonuniform arrays. Those modes are rejected when supplied in configurat
   candidate budgets. No numerical pruning is imposed on the shared library;
   closure/residual sublibraries retain their original zero/duplicate pruning.
   Singular regression failures remain failures, with their logs preserved.
-- Matrix construction is serial to avoid forking after JAX initializes threads.
-  Full-height domains and complexity-6 corrections can be expensive; resource
-  requests are estimates, not measured requirements.
+- Discovery stages matrix input fields in temporary files inside the current
+  archive stage. A fresh Python process maps the fields read-only and starts the
+  pinned PySPIDER domain workers. Allow scratch space for one copy of the input
+  fields for the largest assembly. The worker limit defaults to the Slurm CPUs
+  per task (up to four when unspecified), bounded by CPU affinity. Set
+  `"workers": 1` for the serial reference. The matrix archive records the
+  worker count used. Repeated matrix keys use serial assembly to preserve rows
+  and columns. Serial/parallel numerical comparison and timing require PACE.
 
 The known momentum balance is a diagnostic, not an acceptance threshold. No
 claim of numerical equivalence with Copy2 or physical validation is made.
+
+### NGM2 and NGM4 candidate discovery only
+
+In a fresh kernel, leave `baseline_residuals` enabled. Run code cells **1–7**
+and **17–26**, in order, counting the configuration cell as 1. Cells 1–7
+prepare the measured SGS fields and weak integration. Cell 17 fits the
+NGM2 gradient coefficient for stress and buoyancy flux. Cells 18–24 search
+corrections to fitted and theoretical baselines using a library that includes
+Hessian products. Cell 24 reports baseline and corrected target-relative
+errors on the training weak rows. Cells 25–26 archive the run as `ngm_only`.
+The NGM path builds its own matrices and can skip the shared library,
+momentum diagnostic and general recovery in cells 8–16. A sparse correction
+from the broader library needs its terms inspected to identify an NGM4 form.
 
 ### Run on PACE
 
