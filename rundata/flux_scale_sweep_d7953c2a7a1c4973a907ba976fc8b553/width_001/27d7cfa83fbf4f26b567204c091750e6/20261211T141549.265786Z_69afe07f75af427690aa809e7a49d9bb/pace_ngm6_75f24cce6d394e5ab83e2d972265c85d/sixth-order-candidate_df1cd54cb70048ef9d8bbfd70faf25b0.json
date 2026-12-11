@@ -1,0 +1,10 @@
+{
+  "target": "phi",
+  "shape": "gradient_of_laplacian",
+  "train_ngm4_mse": 1.2073051151003134e-10,
+  "evaluation_ngm4_mse": 1.2089728966403195e-10,
+  "multiplier": 1.249393201941966,
+  "coefficient": 4.925835945082957e-15,
+  "train_mse": 5.221942944981374e-12,
+  "evaluation_mse": 5.229236254296532e-12
+}

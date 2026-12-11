@@ -1,0 +1,10 @@
+{
+  "target": "tau",
+  "shape": "third_derivative_contraction",
+  "train_ngm4_mse": 6.4629095094653175e-09,
+  "evaluation_ngm4_mse": 6.459543381749836e-09,
+  "multiplier": 1.3500115420959935,
+  "coefficient": 3.4064205222168416e-13,
+  "train_mse": 6.554813352537622e-10,
+  "evaluation_mse": 6.552511508650305e-10
+}

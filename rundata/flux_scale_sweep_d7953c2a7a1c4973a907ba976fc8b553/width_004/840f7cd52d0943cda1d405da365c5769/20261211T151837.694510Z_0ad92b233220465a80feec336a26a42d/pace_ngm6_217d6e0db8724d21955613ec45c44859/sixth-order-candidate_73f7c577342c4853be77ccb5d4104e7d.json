@@ -1,0 +1,10 @@
+{
+  "target": "phi",
+  "shape": "third_derivative_contraction",
+  "train_ngm4_mse": 3.0863417069941005e-07,
+  "evaluation_ngm4_mse": 3.0836852315590953e-07,
+  "multiplier": 2.154151201742655,
+  "coefficient": 3.47869967401626e-11,
+  "train_mse": 8.44827167339566e-08,
+  "evaluation_mse": 8.441867384050776e-08
+}

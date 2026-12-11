@@ -1,0 +1,21 @@
+{
+  "reference_delta": 0.048828125,
+  "coefficient_order": [
+    "stress trace",
+    "signed stress STF",
+    "phi"
+  ],
+  "interpolated": [
+    2.35236327364e-08,
+    -2.30789996292e-08,
+    2.62200397754e-08
+  ],
+  "gauss": [
+    2.71206098189e-08,
+    -2.71226636926e-08,
+    4.55352007129e-08
+  ],
+  "gauss_fit_commit": "d0972d4",
+  "prescription": "Gauss-grid transfer experiment: C2=Delta^2/12; C4=C4_ref*(Delta/Delta_ref)^4",
+  "interpolated_fit_source": "Copy2 cell 26, 20261009T163805.093533Z_1c0c01d7"
+}

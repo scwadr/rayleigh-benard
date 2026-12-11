@@ -1,0 +1,10 @@
+{
+  "target": "tau",
+  "shape": "gradient_of_laplacian",
+  "train_ngm4_mse": 2.1349572090844102e-07,
+  "evaluation_ngm4_mse": 2.1322956460982292e-07,
+  "multiplier": 1.8727176504875858,
+  "coefficient": 3.024217740614258e-11,
+  "train_mse": 5.2782960318356053e-08,
+  "evaluation_mse": 5.270426284605546e-08
+}
