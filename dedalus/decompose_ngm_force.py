@@ -53,7 +53,7 @@ def analyze(path, settings, branch, coords, dist, xb, zb):
     return dict(checkpoint=str(filename), sim_time=time, **result)
 
 
-def fourth_order_terms(coords, ux, w, delta, axis, *, omit_hzz_dx=False):
+def fourth_order_terms(coords, ux, w, delta, axis, *, omit_hzz_dx=False, evaluate=values):
     for axes, multiplicity in (("xx", 1), ("xz", 2), ("zz", 1)):
         if omit_hzz_dx and (axes, axis) == ("zz", "x"):
             continue
@@ -61,7 +61,7 @@ def fourth_order_terms(coords, ux, w, delta, axis, *, omit_hzz_dx=False):
                   for v in (ux, w))
         contracted = hx if axis == "x" else hz
         coefficient = delta**4 * multiplicity / 288
-        term = np.stack([-values(d3.Differentiate(coefficient * (h * contracted), coords[axis]))
+        term = np.stack([-evaluate(d3.Differentiate(coefficient * (h * contracted), coords[axis]))
                          for h in (hx, hz)])
         yield f"H{axes}_d{axis}", term
 
