@@ -163,36 +163,35 @@ script can write a checkpoint during error cleanup, so select an input from a
 successful DNS job. Keep the input and any HDF5 shard files available through
 the comparison. Set `CHECKPOINT` and `WRITE_INDEX` to select a different fixed write.
 
-Each simulation loads the complete Dedalus state directly on the 4096 by 1536
-Fourier/Chebyshev grid. The DNS control (`none`), NGM2, and NGM4 use the same
-unfiltered velocity and buoyancy, pressure and tau restart fields, stress-free
-walls, domain 4 by 1, Ra=1e8, Pr=1, RK443, and dealiasing factor 2. The paper
-production script uses factor 1.5. Here factor 2 is shared across all trajectories.
-NGM2 and NGM4 act in both equations with physical width 0.03712011342456736.
+The test and production jobs execute a snapshot of
+`dedalus/paper-test/rayleigh_benard.py`. All three standard trajectories
+restart the complete, unfiltered 4096 by 1536 state with the paper stress-free
+walls, fixed buoyancy, RK443, 3/2 dealiasing and fixed timestep 2.4039e-5.
+The two model runs add momentum and buoyancy SGS terms at physical width
+0.03712011342456736. The no-closure run replays the paper equations.
 
 | Stage | Default execution | Result |
 | --- | --- | --- |
-| Restart test | Array 0–2 runs DNS, NGM2, NGM4 for 10 steps at 1e-5. Array 3–5 repeats them for 20 steps at 5e-6. | Validates checkpoint identity, initial fields, matched output times, finite diagnostics, and timestep sensitivity at elapsed time 0.0001. |
-| Test comparison | Uses the half-step solution as reference for each model. | Writes `test/comparison/field_errors.csv` and `report.json`. A nonzero exit prevents dependent production jobs from starting. |
-| Production | Three independent restarts from the original input, 10,000 steps at 1e-5. | Advances 0.1 free-fall time units. Writes scalars every 100 steps, fields and restart sets every 1,000 steps, and final output. |
-| DNS comparison | Uses the `none` trajectory at each matching snapshot time. | Writes `production/comparison/` with field errors, transport time series, late-window means and four block means, final field panels and horizontal mean wind profiles. |
+| Test | 10 paper steps per model plus 20 half steps over the same interval | `field_errors.csv` compares timesteps. `paper_field_errors.csv` compares standard runs with archived paper DNS. |
+| Production | 100 paper steps, duration 0.0024039, fields and diagnostics every step | `field_errors.csv` compares all three trajectories against archived paper DNS at matching times. |
+| Final comparison | Latest synchronized paper and model writes | Field panels and mean wind profiles use the archived DNS. Transport time series use the new trajectories, including the DNS replay. |
 
-The test uses physical-volume relative L2 errors in velocity and in the
-buoyancy fluctuation `theta = b - (1-z)`. Horizontal integration uses uniform
-weights and vertical integration uses Fejér quadrature on Chebyshev-Gauss nodes.
-The initial fields must agree to 1e-12 relative error. The default test threshold
-of 1e-4 for timestep sensitivity is an adjustable operating choice. Production
-reports the model–DNS differences without imposing that threshold. The volume
-Nusselt number includes the vertical modeled buoyancy flux. The four means divide
-the second half of the run into equal time blocks to show variation. Establishing
-stationarity requires examining the time series over a suitable physical duration.
+By default the reference is `/storage/scratch1/2/ashelestov3/snaps_paper`.
+Set `PAPER_SNAPSHOTS` to the directory of paper HDF5 sets or a single
+set file. Keep virtual datasets and their shards together.
+The report records each matched file, write index and physical time. If the
+paper handler stopped writing one step before the endpoint, the figures use the
+last common write and the report records both endpoint times. A missing interior
+write or an ambiguous timestamp fails comparison.
 
-To change duration or cadence, set the controls on the submission command, for example
+The standard test DNS task also writes `test/paper_replay/report.json` and
+`field_errors.csv` independently so its comparison survives a closure failure.
 
-```bash
-DT=5e-6 TEST_STEPS=20 STEPS=20000 FIELD_EVERY=2000 DIAG_EVERY=200 \
-  bash slurm/submit_ngm_fullres.sh full
-```
+Relative L2 errors use physical-volume weighting for velocity and buoyancy
+fluctuation. The default tolerance of 1e-4 applies to the timestep test and
+the DNS replay. NGM-to-paper errors are measurements. Initial run fields must
+agree to 1e-12 relative error. The volume Nusselt number includes modeled
+vertical buoyancy flux. The late-window statistics describe this short interval.
 
 `DELTA`, `TEST_RTOL`, `MPI_RANKS`, `WALLTIME`, and `OUTPUT_ROOT` are also
 configurable. The simulation request defaults to one AMD node, 64 MPI ranks,

@@ -72,6 +72,15 @@ fi
 out="$run/$stage/$variant/$model"
 mkdir -p "$out-work"
 cd "$out-work"
+if [[ $stage == test || $stage == production ]]; then
+    mpiexec -n "$SLURM_NTASKS" python -m mpi4py "$run/src/rayleigh_benard.py" \
+        --model "$model" --checkpoint "$3" --index "$4" --dt "$dt" --delta "$6" \
+        --steps "$steps" --save-every "$fields" --diagnostics-every "$diagnostics" --output "$out"
+    if [[ $stage == test && $task == 0 ]]; then
+        python "$run/src/compare_ngm_fullres.py" "$run" test --rtol "${TEST_RTOL:-1e-4}" --replay-only
+    fi
+    exit 0
+fi
 mpiexec -n "$SLURM_NTASKS" python -m mpi4py "$run/src/run_ngm_pilot.py" \
     --model "$model" --nx 4096 --nz 1536 --checkpoint "$3" --index "$4" \
     --dt "$dt" --delta "$6" --steps "$steps" --save-every "$fields" \
