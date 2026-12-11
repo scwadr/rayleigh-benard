@@ -8,6 +8,15 @@ performed here. Expressions depend on live fields, including RK-stage updates.
 import math
 
 
+def hzz_dx_force(d3, coords, u, ex, ez, delta):
+    """Horizontal stress divergence from the zz Hessian pair, in both components."""
+    ux_zz, w_zz = (d3.Differentiate(d3.Differentiate(u @ e, coords["z"]), coords["z"])
+                   for e in (ex, ez))
+    coefficient = delta**4 / 288
+    return (-d3.Differentiate(coefficient * (ux_zz * ux_zz), coords["x"]) * ex
+            - d3.Differentiate(coefficient * (w_zz * ux_zz), coords["x"]) * ez)
+
+
 def build_ngm(d3, coords, u, b, ex, ez, *, delta, stress_model="ngm2", scalar_model="ngm2"):
     """Return full stress, scalar flux, their negative divergences and transfers.
 
