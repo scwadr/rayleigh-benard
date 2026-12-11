@@ -3,8 +3,8 @@
 set -euo pipefail
 mode=${1:-test}
 case "$mode" in
-    test|full|diagnose|diagnose-dns|diagnose-feedback|diagnose-padding|diagnose-stages|diagnose-stage1|diagnose-refinement|diagnose-all-stage-refinement|diagnose-hzz-refinement) ;;
-    *) echo "Usage: bash slurm/submit_ngm_fullres.sh {test|full|diagnose|diagnose-dns|diagnose-feedback|diagnose-padding|diagnose-stages|diagnose-stage1|diagnose-refinement|diagnose-all-stage-refinement|diagnose-hzz-refinement}" >&2; exit 2 ;;
+    test|full|diagnose|diagnose-dns|diagnose-feedback|diagnose-padding|diagnose-stages|diagnose-stage1|diagnose-refinement|diagnose-all-stage-refinement|diagnose-hzz-refinement|diagnose-retained-refinement) ;;
+    *) echo "Usage: bash slurm/submit_ngm_fullres.sh {test|full|diagnose|diagnose-dns|diagnose-feedback|diagnose-padding|diagnose-stages|diagnose-stage1|diagnose-refinement|diagnose-all-stage-refinement|diagnose-hzz-refinement|diagnose-retained-refinement}" >&2; exit 2 ;;
 esac
 scratch=/storage/scratch1/2/ashelestov3
 input=$(realpath -e "${CHECKPOINT:-$scratch/check_paper_stabilized/check_paper_stabilized_s1.h5}")
@@ -47,11 +47,15 @@ if [[ $mode == diagnose-padding || $mode == diagnose-stages || $mode == diagnose
     if [[ $mode != diagnose-padding ]]; then cp dedalus/trace_ngm_stages.py "$run/src/"; fi
     if [[ $mode == diagnose-stage1 ]]; then cp dedalus/audit_stage1.py "$run/src/"; fi
     if [[ $mode == diagnose-*refinement ]]; then cp dedalus/refine_stage1.py "$run/src/"; fi
-    if [[ $mode == diagnose-hzz-refinement ]]; then cp dedalus/audit_hzz.py "$run/src/"; fi
+    tasks=0-1
+    if [[ $mode == diagnose-retained-refinement ]]; then tasks=1; fi
+    if [[ $mode == diagnose-hzz-refinement || $mode == diagnose-retained-refinement ]]; then
+        cp dedalus/audit_hzz.py "$run/src/"
+    fi
     dt=${DT:-1e-6}
     MPI_RANKS=${MPI_RANKS:-8}
     WALLTIME=${WALLTIME:-00:30:00}
-    job=$(simulate "$mode" 1 1 1 0-1 --mem="${MEMORY:-256G}")
+    job=$(simulate "$mode" 1 1 1 "$tasks" --mem="${MEMORY:-256G}")
     echo "${mode#diagnose-} test array $job" | tee -a "$run/jobs.txt"
     if [[ $mode == diagnose-stage1 ]]; then
         analysis=$(submit --job-name=ngm_stage1_compare --ntasks=1 --mem=8G --time=00:10:00 \
