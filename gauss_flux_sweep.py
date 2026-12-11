@@ -106,17 +106,74 @@ def render(folder, plan, rows, name, models=MODELS):
     fig.clear()
 
 
-def submit(parent=None, data=None, resume=None):
+def returned_file(run, pattern):
+    paths = (p for p in run.glob(pattern) if (p.parent/"STAGE_RETURNED").is_file())
+    return max(paths,key=lambda p:(p.stat().st_mtime_ns,str(p)),default=None)
+
+
+def archived_widths(source, plan):
+    """Select one returned general fit per width; prefer a run with NGM6."""
+    source = Path(source).resolve()
+    records = {}
+    for provenance in source.rglob("provenance_*.json"):
+        run = provenance.parent.parent
+        if not provenance.parent.name.startswith("provenance_"):
+            continue
+        general = returned_file(run,"*/general-discovery_*.json")
+        baseline = returned_file(run,"pace_baseline_residuals-17_*/baseline-fits_*.json")
+        sixth = returned_file(run,"*/ngm6_*.json")
+        correction = returned_file(run,"pace_baseline_residuals-24_*/optional_second_order_results_*.json")
+        reused = returned_file(run,"saved-models_*/model-sources_*.json")
+        if reused:
+            original = _json(reused)
+            baseline = baseline or original.get("baseline")
+            correction = correction or original.get("correction")
+        if not general and not (plan.get("single") and (baseline or sixth)):
+            continue
+        width = _json(provenance)["config"]["filter_delta_dx"]
+        matches = np.flatnonzero(np.isclose(plan["delta_dx"],width,rtol=1e-12,atol=0))
+        if len(matches) != 1:
+            continue
+        i = int(matches[0])
+        key = (bool(sixth), provenance.stat().st_mtime_ns, str(run))
+        if i not in records or key > records[i][0]:
+            records[i] = key, dict(run=str(run), general=str(general) if general else None,
+                ngm6=str(sixth) if sixth else None, baseline=str(baseline) if baseline else None,
+                correction=str(correction) if correction else None)
+    missing = set(range(len(plan["delta_dx"]))) - records.keys()
+    if missing:
+        raise ValueError(f"No returned discovery for width indices {sorted(missing)} under {source}")
+    return {str(i): record for i,(_,record) in records.items()}
+
+
+def submit(parent=None, data=None, resume=None, reuse=None, extend_ngm6=False, single=False):
     """Schedule each width separately, followed by an automatic comparison."""
     plan = _json(ROOT / "rundata/scale_plan.json")
-    uniform = _uniform(plan, ROOT / "rundata/metrics.csv")
+    if single:
+        settings = returned_file(Path(reuse),"pace_library-7_*/integration-settings_*.json")
+        if settings is None:
+            raise ValueError("score-run requires the DISCOVERY RUN directory with returned integration settings")
+        settings = _json(settings)
+        plan = dict(single=True,delta=[settings["delta"]],
+                    delta_dx=[settings["config"]["filter_delta_dx"]])
+    else:
+        uniform = _uniform(plan, ROOT / "rundata/metrics.csv")
+    saved = archived_widths(reuse,plan) if reuse else None
     parent = Path(parent or os.environ.get("SPIDER_ARCHIVES",
                   "/storage/scratch1/2/ashelestov3/rayleigh-benard/gauss-discovery"))
     folder = (parent / ("flux_scale_sweep_" + uuid4().hex)).resolve()
     if resume is None:
         folder.mkdir(parents=True)
-        shutil.copyfile(ROOT / "rundata/scale_plan.json", folder / "scale_plan.json")
-        _csv(folder / "interpolated.csv", uniform)
+        (folder/"scale_plan.json").write_text(json.dumps(plan,indent=2))
+        if not single:
+            _csv(folder / "interpolated.csv", uniform)
+        if saved:
+            for record in saved.values():
+                record["fit_missing_ngm6"] = extend_ngm6 and not record["ngm6"]
+            (folder/"saved_models.json").write_text(json.dumps(saved,indent=2))
+            inputs = {_json(returned_file(Path(r["run"]),"pace_setup-4_*/data_*.json"))["archive"]["path"]
+                      for r in saved.values()}
+            data, = inputs
     else:
         folder = Path(resume).resolve()
         if _json(folder/"scale_plan.json") != plan:
@@ -136,7 +193,7 @@ def submit(parent=None, data=None, resume=None):
                     stream.write(recorded)
     runtime = folder / ("batch_" + uuid4().hex)
     runtime.mkdir()
-    for source in (Path(__file__), ROOT / "gauss_flux_figure2.py", ROOT / NOTEBOOK,
+    for source in (Path(__file__), ROOT / "gauss_flux_figure2.py", ROOT / "gauss_ngm6.py", ROOT / NOTEBOOK,
                    ROOT / "slurm/run_gauss_flux_sweep.sbatch"):
         shutil.copyfile(source, runtime / source.name)
     (runtime / "calibrations.json").write_text(json.dumps(dict(
@@ -144,7 +201,8 @@ def submit(parent=None, data=None, resume=None):
         interpolated=UNIFORM_COEFF, gauss=GAUSS_COEFF, gauss_fit_commit="d0972d4",
         prescription="Gauss-grid transfer experiment: C2=Delta^2/12; C4=C4_ref*(Delta/Delta_ref)^4",
         interpolated_fit_source="Copy2 cell 26, 20261009T163805.093533Z_1c0c01d7"), indent=2))
-    render(runtime, plan, uniform, "interpolated_vs_delta")
+    if not single:
+        render(runtime, plan, uniform, "interpolated_vs_delta")
     if data is not None:
         (folder / "data_path.txt").write_text(str(Path(data).resolve()))
     def schedule(action, options):
@@ -162,6 +220,9 @@ def submit(parent=None, data=None, resume=None):
                                  "--time="+os.environ.get("GAUSS_WALLTIME","08:00:00")])
         (runtime/"array_job.txt").write_text(job)
         dependency = ["--dependency=afterok:"+job, "--kill-on-invalid-dep=yes"]
+    if single:
+        print(f"Width job {job}. Scores: {folder}/width_000/*/gauss.csv",flush=True)
+        return folder
     merge = schedule("collect", [*dependency, "--cpus-per-task=1", "--mem=4G", "--time=00:20:00"])
     (runtime/"plot_job.txt").write_text(merge)
     print(f"Width array {job}; figure job {merge}. Results: {folder}", flush=True)
@@ -220,6 +281,21 @@ def _run_width(folder, idx, dest):
         "    from gauss_flux_sweep import restore_matrices\n"
         f"    if not restore_matrices(globals(), {str(dest)!r}):\n"
         "        integrate_gauss(srd)\n        archive_dataset('shared', srd)")
+    sixth, = [c for c in nb.cells if "pace:ngm6" in c.metadata.get("tags",[])]
+    if (folder/"saved_models.json").exists():
+        record = _json(folder/"saved_models.json")[str(idx)]
+        # Older archives store symbolic names; only these need a symbolic library.
+        legacy = record["general"] and "predictors" not in _json(Path(record["general"]))
+        source_config = _json(next(Path(record["run"]).glob("provenance_*/provenance_*.json")))["config"]
+        config.update({k:source_config[k] for k in ("Rayleigh","Prandtl") if k in source_config})
+        cells = nb.cells[1:9 if legacy else 8]
+        cells.append(nbformat.v4.new_code_cell(
+            "from gauss_flux_sweep import load_saved\n"
+            f"with discovery_stage('saved-models'):\n    load_saved(globals(), {record!r})"))
+        if record.get("fit_missing_ngm6"):
+            cells.append(sixth)
+    else:
+        cells.append(sixth)
     nb.cells = [nbformat.v4.new_code_cell(f"import sys\nsys.path.insert(0, {str(ROOT)!r})\nRUN_CONFIG = {config!r}")] + cells
     nb.cells.append(nbformat.v4.new_code_cell(
         "from gauss_flux_sweep import score\n"
@@ -296,6 +372,58 @@ def _compile(term):
     return term.rank, assignments
 
 
+def export_predictors(ns):
+    return [dict(target=target,irrep=irrep,count=count,terms=[
+        dict(name=str(t),coefficient=float(c),plan=_compile(t))
+        for t,c in zip(entry["predictor_terms"],entry["predictor_coefficients"],strict=True) if c])
+        for target in ("tau","phi") for (irrep,count),entry in ns[target+"_regression_results"].items()]
+
+
+def load_saved(ns, record):
+    from gauss_flux_figure2 import _coefficients
+    run = Path(record["run"])
+    provenance = _json(next(run.glob("provenance_*/provenance_*.json")))
+    identity = _json(returned_file(run,"pace_setup-4_*/data_*.json"))["archive"]
+    if (identity["sha256"] != ns["input_identity"]["sha256"] or
+            provenance["pyspider"]["python_sources"] != ns["PYSPIDER_IDENTITY"]["python_sources"] or
+            not np.isclose(provenance["config"]["filter_delta_dx"], ns["run_controls"]["filter_delta_dx"],
+                           rtol=1e-12,atol=0)):
+        raise ValueError(f"Saved data, package or filter width mismatch in {run}")
+    coords = returned_file(run,"pace_library-7_*/coordinates.npz")
+    with np.load(coords,allow_pickle=False) as saved:
+        for name in ("x","y","t","qz"):
+            np.testing.assert_array_equal(ns[name],saved[name])
+    archive = _json(Path(record["general"])) if record["general"] else {"predictors":[]}
+    if archive.get("input_sha256",identity["sha256"]) != identity["sha256"]:
+        raise ValueError("General model input identity differs from the saved setup")
+    if "predictors" in archive:
+        predictors = archive["predictors"]
+    else:
+        libs = {str(k): {str(t):t for t in lib.terms} for k,lib in ns["srd"].libs.items()}
+        predictors = [dict(target=m["target"],irrep=m["irrep"],count=m["requested_terms"],
+            terms=[dict(name=c["term"],coefficient=c["coefficient"],plan=_compile(libs[m["irrep"]][c["term"]]))
+                   for c in m["rhs_coefficients"] if c["coefficient"]]) for m in archive["models"]]
+    ns["saved_predictors"] = predictors
+    ns["ngm6_model"] = _json(Path(record["ngm6"])) if record["ngm6"] else None
+    if ns["ngm6_model"] and (ns["ngm6_model"]["data"]["sha256"] != identity["sha256"] or
+                             ns["ngm6_model"]["delta"] != ns["delta"]):
+        raise ValueError("NGM6 model data or width differs from replay")
+    if record["general"]:
+        ns["save_json"]("general-discovery.json",dict(archive,predictors=predictors,
+            reused_from=record["general"]))
+    if ns["ngm6_model"]:
+        ns["save_json"]("ngm6.json",dict(ns["ngm6_model"],reused_from=record["ngm6"]))
+    if record["baseline"]:
+        baseline = _json(Path(record["baseline"]))
+        ns["saved_ngm2"] = baseline["combined_coefficient"],baseline["phi"]["fitted_coefficient"]
+    if record["correction"]:
+        try:
+            ns["saved_ngm4"] = _coefficients(_json(Path(record["correction"])),ns["delta"])
+        except ValueError as exc:
+            ns["save_json"]("unavailable-ngm4.json",dict(source=record["correction"],reason=str(exc)))
+    ns["save_json"]("model-sources.json", record)
+
+
 def score(ns, destination, idx):
     from concurrent.futures import ThreadPoolExecutor
     from functools import lru_cache
@@ -308,28 +436,33 @@ def score(ns, destination, idx):
     dx, z, times = ns["dx"], ns["y"], ns["t"]
     np.testing.assert_allclose(ns["delta"], plan["delta"][idx], rtol=1e-10, atol=0)
     # Compare identical saved DNS times across the two native grids.
-    with np.load(Path.cwd() / f"rundata/sources/width_{idx:03d}/source_flux_moments.npz") as ref:
-        np.testing.assert_allclose(times, ref["t"], rtol=1e-12, atol=1e-14)
-        dt = np.diff(times)
-        time_weights = np.r_[dt[0], dt[:-1]+dt[1:], dt[-1]] / (2*dt.sum())
-        np.testing.assert_allclose(time_weights, ref["time_weights"])
+    dt = np.diff(times)
+    time_weights = np.r_[dt[0], dt[:-1]+dt[1:], dt[-1]] / (2*dt.sum())
+    if not plan.get("single"):
+        with np.load(Path.cwd() / f"rundata/sources/width_{idx:03d}/source_flux_moments.npz") as ref:
+            np.testing.assert_allclose(times, ref["t"], rtol=1e-12, atol=1e-14)
+            np.testing.assert_allclose(time_weights, ref["time_weights"])
     candidates, plans = {}, {}
-    for count in range(1,4):
-        for target, irrep in (("tau","Rank 0"), ("tau","Symmetric trace-free rank 2"), ("phi","Rank 1")):
-            entry = ns[target+"_regression_results"].get((irrep,count+1))
-            if entry is None:
-                continue
-            active = [(t,c) for t,c in zip(entry["predictor_terms"],entry["predictor_coefficients"],
-                                            strict=True) if c != 0]
-            candidates[count,irrep] = active
-            for term,_ in active:
-                if term not in plans:
-                    plans[term] = _compile(term)
+    for model in ns["saved_predictors"]:
+        irrep = model["irrep"]
+        active = []
+        for term in model["terms"]:
+            key = (irrep, term["name"])
+            plans[key] = term["plan"]
+            active.append((key,term["coefficient"]))
+        candidates[model["count"]-1,irrep] = active
     nx = len(ns["x"])
     cut = slice(MARGIN,-MARGIN)
     wz = ns["qz"][cut]
     wz = wz / (nx*wz.sum())
-    measured_models = (*MODELS, *CALIBRATIONS)
+    sixth = ns.get("ngm6_model")
+    measured_models = (*MODELS, *CALIBRATIONS) + (("Discovered NGM6",) if sixth else ())
+    if "saved_ngm2" in ns:
+        measured_models += ("Fitted NGM2 (joint stress)",)
+    if "saved_ngm4" in ns:
+        measured_models += ("Saved one-term Gauss correction",)
+    worker_limit = matrix_workers(ns["run_controls"].get("workers"))
+    block = min(96,max(1,(nx+worker_limit-1)//worker_limit))
     moments = np.zeros((len(times),len(measured_models),2,8))
     operators = local()
     def operator(orders):
@@ -342,7 +475,7 @@ def score(ns, destination, idx):
 
     def tile(start, it):
         result = np.zeros(moments.shape[1:])
-        end = min(nx,start+96)
+        end = min(nx,start+block)
         ix = np.arange(start-MARGIN,end+MARGIN) % nx
         fields = {name: ns[key][ix,:,it] for name,key in
                   (("u","u_bar"),("p","p_filt"),("b","b_filt"))}
@@ -356,9 +489,9 @@ def score(ns, destination, idx):
             v = np.zeros((end-start,len(wz))+(2,)*rank)
             for components, factors in contractions:
                 prod = 1.
-                for key in factors:
-                    prod = prod * prime(*key)
-                v[(slice(None),slice(None))+components] += prod
+                for name, indices, orders in factors:
+                    prod = prod * prime(name,tuple(indices),tuple(orders))
+                v[(slice(None),slice(None))+tuple(components)] += prod
             return v
         gradient = np.stack(np.gradient(fields["u"],dx,z,axis=(0,1),edge_order=2), axis=-2)[cut,cut]
         db = np.stack(np.gradient(fields["b"],dx,z,axis=(0,1),edge_order=2),axis=-1)[cut,cut]
@@ -405,6 +538,20 @@ def score(ns, destination, idx):
             scale = (ns["delta"]/UNIFORM_DELTA)**4
             tensors.append(tau2 + scale*(ctrace*trace_h[...,None,None]*np.eye(2)/2 + cstf*stf))
             vectors.append(phi2 + scale*cphi*flux_h)
+        if sixth:
+            from gauss_ngm6 import SHAPES, sixth_order_terms
+            shapes = sixth_order_terms(prime,ns["delta"])
+            for j,(target,models,base) in enumerate((("tau",tensors,tau4),("phi",vectors,phi4))):
+                fit = sixth["selected"][target]
+                models.append(base + fit["multiplier"]*shapes[SHAPES.index(fit["shape"])][j])
+        if "saved_ngm2" in ns:
+            ct,cf = ns["saved_ngm2"]
+            tensors.append((ct/g)*tau2)
+            vectors.append((cf/g)*phi2)
+        if "saved_ngm4" in ns:
+            ct,cs,cf = ns["saved_ngm4"]
+            tensors.append(tau2 + ct*trace_h[...,None,None]*np.eye(2)/2 + cs*stf)
+            vectors.append(phi2 + cf*flux_h)
         for j,models in enumerate((tensors,vectors)):
             ref = ns[TARGETS[j]][start:end,cut,it]
             factor = -strain if j==0 else -db
@@ -418,8 +565,8 @@ def score(ns, destination, idx):
         value.cache_clear()
         return result
 
-    starts = range(0,nx,96)
-    workers = min(matrix_workers(None), len(starts))
+    starts = range(0,nx,block)
+    workers = min(worker_limit, len(starts))
     print(f"Pointwise scoring: {workers} tile threads", flush=True)
     with ThreadPoolExecutor(max_workers=workers) as pool:
         for it in range(len(times)):
@@ -469,17 +616,23 @@ def collect(folder):
     render(output,plan,reference,"gauss_vs_delta")
     render(output,plan,uniform+reference,"gauss_and_interpolated_vs_delta")
     render(output,plan,gauss,"calibration_transfer_vs_delta", (*MODELS[-2:], *CALIBRATIONS))
+    if any(r["model"] == "Discovered NGM6" for r in gauss):
+        render(output,plan,gauss,"gauss_ngm_orders_vs_delta", (*MODELS[-2:], "Discovered NGM6"))
     (output/"COMPLETE").touch(exist_ok=False)
     print(output,flush=True)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action",choices=("submit","resume","width","collect"))
+    parser.add_argument("action",choices=("submit","resume","reuse","score-run","extend-ngm6","width","collect"))
     parser.add_argument("folder",type=Path,nargs="?")
     args = parser.parse_args()
     if args.action == "submit":
         submit(args.folder)
+    elif args.action in ("reuse","score-run","extend-ngm6"):
+        if args.folder is None:
+            parser.error("reuse requires a directory containing saved per-width fits")
+        submit(reuse=args.folder,extend_ngm6=args.action=="extend-ngm6",single=args.action=="score-run")
     elif args.action == "resume":
         if args.folder is None:
             parser.error("resume requires the previous sweep directory")

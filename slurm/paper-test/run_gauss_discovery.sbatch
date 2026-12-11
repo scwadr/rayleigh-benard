@@ -5,9 +5,9 @@
 #SBATCH --constraint=amd
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
-#SBATCH --cpus-per-task=4
+#SBATCH --cpus-per-task=64
 #SBATCH --mem=512G
-#SBATCH --time=12:00:00
+#SBATCH --time=08:00:00
 #SBATCH --output=%x-%j.out
 
 set -euo pipefail
@@ -23,8 +23,7 @@ mkdir -p "$GAUSS_EXECUTION_DIR/tmp" "$GAUSS_EXECUTION_DIR/cache" "$GAUSS_EXECUTI
 export TMPDIR="$GAUSS_EXECUTION_DIR/tmp"
 export XDG_CACHE_HOME="$GAUSS_EXECUTION_DIR/cache"
 export PYTHONPYCACHEPREFIX="$GAUSS_EXECUTION_DIR/pycache"
-export OMP_NUM_THREADS="${SLURM_CPUS_PER_TASK:-4}"
-export OPENBLAS_NUM_THREADS="$OMP_NUM_THREADS"
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 NUMEXPR_NUM_THREADS=1
 export MPLBACKEND=Agg
 echo "Execution archive: $GAUSS_EXECUTION_DIR"
 # Orchestration only: discovery and scientific archiving remain notebook cells.
@@ -39,6 +38,8 @@ output = Path(os.environ['GAUSS_EXECUTION_DIR'])
 source = Path('COnvection-FILTER-Copy2-Chebyshev-Gauss.ipynb')
 notebook = nbformat.read(source, as_version=4)
 nbformat.write(notebook, output / 'source.ipynb')
+notebook.cells = [c for c in notebook.cells if c.metadata.get('tags') and
+                  any(tag.startswith('pace:') for tag in c.metadata.tags)]
 client = NotebookClient(notebook, timeout=None,
     kernel_name=os.environ.get('SPIDER_KERNEL', 'spider-gauss'),
     resources={'metadata': {'path': str(Path.cwd())}})

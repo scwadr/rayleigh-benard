@@ -240,7 +240,8 @@ to these nonuniform arrays. Those modes are rejected when supplied in configurat
   archive stage. A fresh Python process maps the fields read-only and starts the
   pinned PySPIDER domain workers. Allow scratch space for one copy of the input
   fields for the largest assembly. The worker limit defaults to the Slurm CPUs
-  per task (up to four when unspecified), bounded by CPU affinity. Set
+  per task, bounded by CPU affinity. Without a per-task value it uses the node allocation,
+  or up to 64 affinity-visible CPUs when Slurm provides neither value. Set
   `"workers": 1` for the serial reference. The matrix archive records the
   worker count used. Repeated matrix keys use serial assembly to preserve rows
   and columns. Serial/parallel numerical comparison and timing require PACE.
@@ -248,15 +249,15 @@ to these nonuniform arrays. Those modes are rejected when supplied in configurat
 The known momentum balance is a diagnostic, not an acceptance threshold. No
 claim of numerical equivalence with Copy2 or physical validation is made.
 
-### NGM2 and NGM4 candidate discovery only
+### NGM2, NGM4 and NGM6 candidate discovery only
 
 In a fresh kernel, leave `baseline_residuals` enabled. Run code cells **1–7**
-and **17–26**, in order, counting the configuration cell as 1. Cells 1–7
+and **17–27**, in order, counting the configuration cell as 1. Cells 1–7
 prepare the measured SGS fields and weak integration. Cell 17 fits the
 NGM2 gradient coefficient for stress and buoyancy flux. Cells 18–24 search
 corrections to fitted and theoretical baselines using a library that includes
 Hessian products. Cell 24 reports baseline and corrected target-relative
-errors on the training weak rows. Cells 25–26 archive the run as `ngm_only`.
+errors on the training weak rows. Cell 26 fits NGM6 and cell 27 archives the run as `ngm_only`.
 The NGM path builds its own matrices and can skip the shared library,
 momentum diagnostic and general recovery in cells 8–16. A sparse correction
 from the broader library needs its terms inspected to identify an NGM4 form.
@@ -302,6 +303,45 @@ cell or inject `RUN_CONFIG` before running; it takes precedence over the JSON fi
 `data_path`, `output_root`, `Rayleigh`, `Prandtl`, `filter_delta_dx`, and `seed`
 are also configurable. The seed controls domain sampling; original regression
 seeds/defaults are retained. Confirm simulation parameters against the actual run.
+
+### Replay saved models on PACE
+
+Run these commands from the updated worktree in the SPIDER environment. Each command
+writes a new scratch directory. Pass a notebook's printed `DISCOVERY RUN` directory
+to `score-run`, or a six-width sweep directory to the other two commands.
+
+```bash
+python gauss_flux_sweep.py score-run "$run"       # one filter width; gauss.csv
+python gauss_flux_sweep.py reuse "$sweep"        # six widths; metrics and Figure 2
+python gauss_flux_sweep.py extend-ngm6 "$sweep"  # reuse P1-P3; fit missing sixth-order models
+```
+
+The archive cell after the closure regressions saves coefficients, term names
+and executable index contractions in JSON on scratch. Replay filters the same
+DNS fields, checks the input SHA-256, coordinates, width and PySPIDER source
+identity, and evaluates those contractions directly. Legacy archives with only
+term names use the symbolic library to resolve them. Replay skips weak matrix
+assembly and sparse regression. Within the requested directory the sweep picks
+a returned fit at each width, preferring runs with NGM6 and then the most recent
+run. The exact inputs are listed in `saved_models.json`. A missing general fit
+blocks a six-width replay; individual missing predictor budgets yield gaps.
+A single-run replay can also read an NGM-only archive. Saved combined stress
+and flux baseline fits and recognized one-term Hessian corrections get separate
+CSV rows from prescribed NGM2/4 and the reference-width calibration transfers.
+
+The last scientific stage (`pace:ngm6`) measures the residual after prescribed
+NGM4. It fits two alternative one-predictor contractions of third derivatives,
+weighted by physical Gauss quadrature and elapsed time. The Gaussian Taylor
+contraction has directional multiplicities 1, 3, 3, 1. The alternative contracts
+gradients of Laplacians. Both use units of Delta^6/10368. Stress and buoyancy
+flux each select the support and multiplier with the lowest training residual.
+The earlier two thirds of snapshots supply training data, with at least two
+snapshots reserved for evaluation. The candidate JSON records NGM4 and corrected
+mean squared errors on both time intervals. The Figure 2 flux curves use **all**
+snapshots for comparability with Copy2. Independent DNS runs are needed to
+assess generalization. The notebook saves the candidates, selected fits and
+partial sufficient statistics under `pace_ngm6_*`. The six-width collector
+writes `gauss_ngm_orders_vs_delta.png` and PDF when sixth-order fits exist.
 
 ### Archives and success checks
 

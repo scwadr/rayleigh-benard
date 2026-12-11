@@ -17,7 +17,8 @@ from pyspider_runtime import activate_pyspider
 
 def matrix_workers(requested):
     available = len(os.sched_getaffinity(0))
-    allocated = int(os.environ.get("SLURM_CPUS_PER_TASK", min(4, available)))
+    allocated = int(os.environ.get("SLURM_CPUS_PER_TASK",
+                                  os.environ.get("SLURM_CPUS_ON_NODE", min(64,available))))
     limit = min(allocated, available)
     if requested is None:
         return limit
