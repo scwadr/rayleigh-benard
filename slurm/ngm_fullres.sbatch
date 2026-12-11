@@ -1,7 +1,6 @@
 #!/bin/bash
 #SBATCH --account=gts-rg119
 #SBATCH --qos=embers
-#SBATCH --constraint=amd
 #SBATCH --nodes=1
 #SBATCH --cpus-per-task=1
 #SBATCH --mem=0
