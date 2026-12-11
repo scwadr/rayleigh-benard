@@ -43,11 +43,12 @@ elif [[ $stage == diagnose-padding ]]; then
     paddings=(1.5 2.0)
     variant=${paddings[task]}
     trace_args+=(--feedback momentum --padding-test "$variant")
-elif [[ $stage == diagnose-hzz-refinement ]]; then
+elif [[ $stage == diagnose-hzz-refinement || $stage == diagnose-retained-refinement ]]; then
     model=ngm4
     branches=(control omit_hzz_dx)
     variant=${branches[task]}
     trace_args+=(--feedback momentum --stage-test --all-stage-refinement refined --hzz-test "$variant")
+    if [[ $stage == diagnose-retained-refinement ]]; then trace_args+=(--audit-retained); fi
 elif [[ $stage == diagnose-refinement || $stage == diagnose-all-stage-refinement ]]; then
     model=ngm4
     branches=(control refined)

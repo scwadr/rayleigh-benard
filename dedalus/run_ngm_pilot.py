@@ -81,10 +81,13 @@ def main():
     refinement.add_argument("--stage1-refinement", choices=("control", "refined"))
     refinement.add_argument("--all-stage-refinement", choices=("control", "refined"))
     parser.add_argument("--hzz-test", choices=("control", "omit_hzz_dx"))
+    parser.add_argument("--audit-retained", action="store_true")
     parser.add_argument("--checkpoint", type=Path, help="Prepared same-grid Dedalus state")
     parser.add_argument("--index", type=int, default=-1, help="Write index within checkpoint")
     args = parser.parse_args()
     mode = args.stage1_refinement or args.all_stage_refinement
+    if args.audit_retained and args.hzz_test != "omit_hzz_dx":
+        parser.error("audit-retained requires the omit_hzz_dx branch")
     if args.hzz_test and args.all_stage_refinement != "refined":
         parser.error("hzz-test requires all-stage refinement in both branches")
     if mode and (not args.stage_test or args.model != "ngm4"):
@@ -193,6 +196,8 @@ def main():
             settings["all_stage_refinement"] = args.all_stage_refinement
         if args.hzz_test:
             settings["hzz_test"] = args.hzz_test
+        if args.audit_retained:
+            settings["audit_retained"] = True
         (out / "settings.json").write_text(json.dumps(settings, indent=2))
 
     if args.padding_test or args.stage_test:
@@ -262,7 +267,7 @@ def main():
                 if args.hzz_test and number in (3, 4):
                     from audit_hzz import compare_force
                     compare_force(solver, momentum_eq, number - 1, u, b, coords, ex, ez,
-                                  args.delta, args.hzz_test, out)
+                                  args.delta, args.hzz_test, out, args.audit_retained)
                 if args.all_stage_refinement or (args.stage1_refinement and number == 1):
                     from refine_stage1 import inspect_stage
                     inspect_stage(solver, args.dt, number, bottom_slip_eq, top_slip_eq,
