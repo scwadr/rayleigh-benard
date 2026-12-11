@@ -194,8 +194,11 @@ agree to 1e-12 relative error. The volume Nusselt number includes modeled
 vertical buoyancy flux. The late-window statistics describe this short interval.
 
 `DELTA`, `TEST_RTOL`, `MPI_RANKS`, `WALLTIME`, and `OUTPUT_ROOT` are also
-configurable. The simulation request defaults to one AMD node, 64 MPI ranks,
-node memory and eight hours per array element. Use the measured test runtime
+configurable. Each paper test task defaults to 8 MPI ranks on one AMD node,
+256 GB total requested memory and one hour. Use `TEST_MPI_RANKS`, `TEST_MEMORY`,
+and `TEST_WALLTIME` for test-specific overrides. An explicit `MPI_RANKS` or
+`WALLTIME` applies to tests unless its test-specific override is set.
+Production defaults to 64 MPI ranks, node memory and eight hours. Use the measured test runtime
 and memory on PACE to size production. Record the printed directory as `run`
 to check the submitted jobs and results:
 
