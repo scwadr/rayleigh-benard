@@ -53,6 +53,19 @@ def analyze(path, settings, branch, coords, dist, xb, zb):
     return dict(checkpoint=str(filename), sim_time=time, **result)
 
 
+def fourth_order_terms(coords, ux, w, delta, axis, *, omit_hzz_dx=False):
+    for axes, multiplicity in (("xx", 1), ("xz", 2), ("zz", 1)):
+        if omit_hzz_dx and (axes, axis) == ("zz", "x"):
+            continue
+        hx, hz = (d3.Differentiate(d3.Differentiate(v, coords[axes[1]]), coords[axes[0]])
+                  for v in (ux, w))
+        contracted = hx if axis == "x" else hz
+        coefficient = delta**4 * multiplicity / 288
+        term = np.stack([-values(d3.Differentiate(coefficient * (h * contracted), coords[axis]))
+                         for h in (hx, hz)])
+        yield f"H{axes}_d{axis}", term
+
+
 def measure_velocity(u, b, coords, dist, xb, zb, delta, branch):
     comm = dist.comm
     ex, ez = coords.unit_vector_fields(dist)
@@ -93,10 +106,6 @@ def measure_velocity(u, b, coords, dist, xb, zb, delta, branch):
             if comm.rank == 0:
                 print(f"{branch} wall z={wall} max_abs_{name}={magnitude:.8e}", flush=True)
 
-    def hessian(component, axes):
-        # Match the archived mixed derivative dx(dz(component)).
-        return d3.Differentiate(d3.Differentiate(component, coords[axes[1]]), coords[axes[0]])
-
     checks = {}
 
     def check(name, residual, scale):
@@ -122,16 +131,8 @@ def measure_velocity(u, b, coords, dist, xb, zb, delta, branch):
         sum_second += part
         sum_increment += increment
         reconstructed = np.zeros_like(total)
-        for axes, multiplicity in (("xx", 1), ("xz", 2), ("zz", 1)):
-            hx, hz = hessian(ux, axes), hessian(w, axes)
-            # tau_ij^(4) = Delta^4/288 * sum_ab (d_ab u_i)(d_ab u_j).
-            contracted = hx if axis == "x" else hz
-            coefficient = delta**4 * multiplicity / 288
-            term = np.stack([
-                -values(d3.Differentiate(coefficient * (h * contracted), coords[axis]))
-                for h in (hx, hz)
-            ])
-            record(f"H{axes}_d{axis}", term)
+        for name, term in fourth_order_terms(coords, ux, w, delta, axis):
+            record(name, term)
             reconstructed += term
         name = "fourth_increment_d" + axis
         check(name, reconstructed-increment, rows[name]["max_abs"])

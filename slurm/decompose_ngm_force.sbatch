@@ -21,4 +21,9 @@ cd "$work"
 cp "$SLURM_SUBMIT_DIR/dedalus/decompose_ngm_force.py" .
 # Use the operator source archived with the original trajectories.
 cp "$workflow/src/ngm_closures.py" .
+if [[ ${2:-} == retained-stages ]]; then
+    cp "$SLURM_SUBMIT_DIR/dedalus/retained_stage_force.py" .
+    echo "Retained-force reports: $work"
+    exec mpiexec -n "$SLURM_NTASKS" python -m mpi4py retained_stage_force.py "$workflow" "$work"
+fi
 mpiexec -n "$SLURM_NTASKS" python -m mpi4py decompose_ngm_force.py "$workflow" "$work/report.json"
