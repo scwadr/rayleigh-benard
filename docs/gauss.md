@@ -305,6 +305,26 @@ seeds/defaults are retained. Confirm simulation parameters against the actual ru
 
 ### Archives and success checks
 
+For the six-width Figure 2 comparison, run `python gauss_flux_sweep.py submit`
+from the repository root in the SPIDER environment. To finish an earlier sweep,
+run `python gauss_flux_sweep.py resume /absolute/scratch/flux_scale_sweep_...`.
+The launcher submits pending widths as Slurm array tasks using
+`slurm/run_gauss_flux_sweep.sbatch` and schedules the plot job after the array.
+Like the interpolated sweep, each width requests 64 CPUs, node memory, and
+eight hours. Set `GAUSS_WALLTIME` before submission to override the width time
+request for your allocation. Each submission records its sources, job IDs,
+and Slurm logs in a new `batch_*` directory under the sweep.
+
+On retry, filtering repopulates the fields for pointwise scoring. Returned
+matrix archives from the same width are reusable when the input identity,
+PySPIDER sources, data/assembly cells, sampling settings and symbolic library
+match. The executed notebook records the reused archive. The Figure 2 search
+requests P1–P3 with the original maximum search size. A singular power
+initialization triggers a recorded retry with PySPIDER's combinatorial
+initializer. A persistent singularity leaves the affected target and budget
+unavailable. Missing stress components appear as gaps in the full-tensor
+curve. The other candidates and prescribed fluxes are still scored.
+
 Default output root:
 `/storage/scratch1/2/ashelestov3/rayleigh-benard/gauss-discovery/`.
 The Slurm log prints a unique execution directory and the notebook's unique
