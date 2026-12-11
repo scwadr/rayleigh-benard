@@ -27,6 +27,9 @@ echo "Workflow directory: $run"
 placement=(--constraint=amd)
 if [[ -n ${PACE_PARTITION:-} ]]; then
     placement=(--partition="$PACE_PARTITION")
+    if [[ $PACE_PARTITION == cpu-gnr ]]; then
+        placement+=(--constraint=graniterapids)
+    fi
 fi
 submit() {
     local id
