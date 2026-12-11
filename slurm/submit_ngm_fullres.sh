@@ -77,7 +77,8 @@ test_steps=${TEST_STEPS:-10}
 dt=${DT:-2.4039e-5}
 cp dedalus/paper-test/rayleigh_benard.py dedalus/paper_workflow.py "$run/src/"
 realpath -e "${PAPER_SNAPSHOTS:-$scratch/snaps_paper}" > "$run/paper-snapshots.txt"
-test_job=$(simulate test "$test_steps" 1 1 0-5)
+test_job=$(MPI_RANKS=${TEST_MPI_RANKS:-${MPI_RANKS:-8}} WALLTIME=${TEST_WALLTIME:-${WALLTIME:-01:00:00}} \
+    simulate test "$test_steps" 1 1 0-5 --mem="${TEST_MEMORY:-256G}")
 echo "test array $test_job" | tee -a "$run/jobs.txt"
 gate=$(compare test "$test_job")
 echo "test comparison $gate" | tee -a "$run/jobs.txt"
