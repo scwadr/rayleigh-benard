@@ -43,11 +43,13 @@ elif [[ $stage == diagnose-padding ]]; then
     paddings=(1.5 2.0)
     variant=${paddings[task]}
     trace_args+=(--feedback momentum --padding-test "$variant")
-elif [[ $stage == diagnose-refinement ]]; then
+elif [[ $stage == diagnose-refinement || $stage == diagnose-all-stage-refinement ]]; then
     model=ngm4
     branches=(control refined)
     variant=${branches[task]}
-    trace_args+=(--feedback momentum --stage-test --stage1-refinement "$variant")
+    flag=--stage1-refinement
+    if [[ $stage == diagnose-all-stage-refinement ]]; then flag=--all-stage-refinement; fi
+    trace_args+=(--feedback momentum --stage-test "$flag" "$variant")
 elif [[ $stage == diagnose-stages || $stage == diagnose-stage1 ]]; then
     controls=(none ngm4)
     model=${controls[task]}
@@ -68,7 +70,7 @@ mpiexec -n "$SLURM_NTASKS" python -m mpi4py "$run/src/run_ngm_pilot.py" \
     --model "$model" --nx 4096 --nz 1536 --checkpoint "$3" --index "$4" \
     --dt "$dt" --delta "$6" --steps "$steps" --save-every "$fields" \
     --diagnostics-every "$diagnostics" --output "$out" "${trace_args[@]}"
-if [[ $stage == diagnose-stages || $stage == diagnose-stage1 || $stage == diagnose-refinement ]]; then
+if [[ $stage == diagnose-stages || $stage == diagnose-stage1 || $stage == diagnose-*refinement ]]; then
     mpiexec -n "$SLURM_NTASKS" python -m mpi4py "$run/src/trace_ngm_stages.py" "$out"
     cp "$out/EVOLVED" "$out/COMPLETE"
 elif [[ $stage == diagnose-padding ]]; then

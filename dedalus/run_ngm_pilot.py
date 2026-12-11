@@ -77,12 +77,15 @@ def main():
                         help="Run one momentum-only NGM4 step at this evolution padding")
     parser.add_argument("--stage-test", action="store_true", help="Capture RK443 stages at padding 1.5")
     parser.add_argument("--audit-stage1", action="store_true", help="Inspect stage-one matrix rows and stored explicit load")
-    parser.add_argument("--stage1-refinement", choices=("control", "refined"))
+    refinement = parser.add_mutually_exclusive_group()
+    refinement.add_argument("--stage1-refinement", choices=("control", "refined"))
+    refinement.add_argument("--all-stage-refinement", choices=("control", "refined"))
     parser.add_argument("--checkpoint", type=Path, help="Prepared same-grid Dedalus state")
     parser.add_argument("--index", type=int, default=-1, help="Write index within checkpoint")
     args = parser.parse_args()
-    if args.stage1_refinement and (not args.stage_test or args.model != "ngm4"):
-        parser.error("stage1-refinement requires the momentum-only NGM4 stage test")
+    mode = args.stage1_refinement or args.all_stage_refinement
+    if mode and (not args.stage_test or args.model != "ngm4"):
+        parser.error("refinement requires the momentum-only NGM4 stage test")
     if args.audit_stage1 and not args.stage_test:
         parser.error("audit-stage1 requires stage-test")
     if args.stage_test and (args.padding_test or args.steps != 1 or not args.checkpoint
@@ -141,7 +144,9 @@ def main():
     for wall in (0, 1):
         problem.add_equation(f"b(z={wall}) = {1-wall}")
         problem.add_equation(f"w(z={wall}) = 0")
-        if wall == 1:
+        if wall == 0:
+            bottom_slip_eq = len(problem.eqs)
+        else:
             top_slip_eq = len(problem.eqs)
         problem.add_equation(f"dux(z={wall}) = 0")
     problem.add_equation("integ(p) = 0")
@@ -178,6 +183,8 @@ def main():
                         dedalus_version=dedalus.__version__, mpi_size=comm.size)
         if args.stage1_refinement:
             settings["stage1_refinement"] = args.stage1_refinement
+        if args.all_stage_refinement:
+            settings["all_stage_refinement"] = args.all_stage_refinement
         (out / "settings.json").write_text(json.dumps(settings, indent=2))
 
     if args.padding_test or args.stage_test:
@@ -243,16 +250,20 @@ def main():
             stage = 0
             capture_phase("stage0")
 
+            def record_stage(number):
+                if args.all_stage_refinement or (args.stage1_refinement and number == 1):
+                    from refine_stage1 import inspect_stage
+                    inspect_stage(solver, args.dt, number, bottom_slip_eq, top_slip_eq,
+                                  mode, out, legacy=bool(args.stage1_refinement))
+                capture_phase(f"stage{number}")
+
             def observe_group(group, *group_args, **kw):
                 nonlocal stage
                 if group == "F":
                     stage += 1
                     if stage >= 4 or solver.sim_time != start + args.dt * d3.RK443.c[stage]:
                         raise RuntimeError("Unexpected RK443 intermediate stage order or time")
-                    if args.stage1_refinement and stage == 1:
-                        from refine_stage1 import inspect_stage1
-                        inspect_stage1(solver, args.dt, top_slip_eq, args.stage1_refinement, out)
-                    capture_phase(f"stage{stage}")
+                    record_stage(stage)
                     if args.audit_stage1 and stage == 1:
                         from audit_stage1 import capture
                         capture(solver, u, ex, coords, top_slip_eq, momentum_eq, args.dt, out, args.model)
@@ -265,7 +276,7 @@ def main():
                 solver.evaluator.evaluate_group = original_group
             if stage != 3 or solver.sim_time != start + args.dt:
                 raise RuntimeError("Incomplete RK443 stage trace")
-            capture_phase("stage4")
+            record_stage(4)
         else:
             solver.step(args.dt)
         if args.padding_test:

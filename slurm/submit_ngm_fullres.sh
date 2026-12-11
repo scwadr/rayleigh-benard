@@ -3,8 +3,8 @@
 set -euo pipefail
 mode=${1:-test}
 case "$mode" in
-    test|full|diagnose|diagnose-dns|diagnose-feedback|diagnose-padding|diagnose-stages|diagnose-stage1|diagnose-refinement) ;;
-    *) echo "Usage: bash slurm/submit_ngm_fullres.sh {test|full|diagnose|diagnose-dns|diagnose-feedback|diagnose-padding|diagnose-stages|diagnose-stage1|diagnose-refinement}" >&2; exit 2 ;;
+    test|full|diagnose|diagnose-dns|diagnose-feedback|diagnose-padding|diagnose-stages|diagnose-stage1|diagnose-refinement|diagnose-all-stage-refinement) ;;
+    *) echo "Usage: bash slurm/submit_ngm_fullres.sh {test|full|diagnose|diagnose-dns|diagnose-feedback|diagnose-padding|diagnose-stages|diagnose-stage1|diagnose-refinement|diagnose-all-stage-refinement}" >&2; exit 2 ;;
 esac
 scratch=/storage/scratch1/2/ashelestov3
 input=$(realpath -e "${CHECKPOINT:-$scratch/check_paper_stabilized/check_paper_stabilized_s1.h5}")
@@ -42,11 +42,11 @@ compare() {
         --dependency="afterok:$2" --kill-on-invalid-dep=yes "$worker" compare "$run" "$1" "$tol"
 }
 
-if [[ $mode == diagnose-padding || $mode == diagnose-stages || $mode == diagnose-stage1 || $mode == diagnose-refinement ]]; then
+if [[ $mode == diagnose-padding || $mode == diagnose-stages || $mode == diagnose-stage1 || $mode == diagnose-*refinement ]]; then
     cp dedalus/decompose_ngm_force.py "$run/src/"
     if [[ $mode != diagnose-padding ]]; then cp dedalus/trace_ngm_stages.py "$run/src/"; fi
     if [[ $mode == diagnose-stage1 ]]; then cp dedalus/audit_stage1.py "$run/src/"; fi
-    if [[ $mode == diagnose-refinement ]]; then cp dedalus/refine_stage1.py "$run/src/"; fi
+    if [[ $mode == diagnose-*refinement ]]; then cp dedalus/refine_stage1.py "$run/src/"; fi
     dt=${DT:-1e-6}
     MPI_RANKS=${MPI_RANKS:-8}
     WALLTIME=${WALLTIME:-00:30:00}

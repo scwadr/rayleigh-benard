@@ -57,6 +57,12 @@ def main():
         row = dict(stage=stage, time=t, curvature_peak=extreme,
                    top_slip=maximum(values(slip(z=1)), comm),
                    ux_high_modes=tail(ux.evaluate(), s["nz"], comm), fixed_x={})
+        wall_summary = ""
+        if s.get("all_stage_refinement"):
+            for key, expr in (("bottom_slip", slip(z=0)), ("bottom_curvature", curvature(z=0)),
+                              ("top_curvature", curvature(z=1))):
+                row[key] = maximum(values(expr), comm)
+                wall_summary += f" {key}={row[key]:.8e}"
         # These physical positions are the historical fully coupled and
         # momentum-only upper-wall force peak positions.
         for px in (0.17529296875, 0.20703125):
@@ -68,7 +74,8 @@ def main():
         if comm.rank == 0:
             print(f"model={s['model']} stage={stage} time={t:.12g} "
                   f"curvature={extreme['signed_peak']:+.8e} x={extreme['x']:.9g} z={extreme['z']:.12g} "
-                  f"top_slip={row['top_slip']:.8e} tail_max={max(row['ux_high_modes'].values()):.8e}", flush=True)
+                  f"top_slip={row['top_slip']:.8e} tail_max={max(row['ux_high_modes'].values()):.8e}"
+                  f"{wall_summary}", flush=True)
         records.append(row)
     if comm.rank == 0:
         with (path / "stages.json").open("x") as stream:
