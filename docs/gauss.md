@@ -312,6 +312,16 @@ The Slurm log prints a unique execution directory and the notebook's unique
 the partial executed notebook on ordinary Python/kernel failures. A killed job
 may not reach cleanup; its last per-candidate checkpoint remains useful.
 
+Stage 22 archives each correction library as soon as its assembly returns.
+Stage 23 writes a residual-problem NPZ and term metadata for each target,
+tensor representation, and baseline mode before searching support sizes.
+Every candidate, including the zero-correction baseline, gets its own JSON
+with the equation and weak-row training errors. Each solver attempt has a
+start record. Singular solves and invalid returned target coefficients get
+failure records and the search continues. A completed run with any such
+failures is marked `COMPLETE_WITH_ERRORS`. The checkpoint path in each
+candidate or failure record is relative to its stage directory.
+
 Each scientific stage attempt gets a new directory. Reports use exclusive writes
 and UUID names. `STAGE_RETURNED` only indicates that a cell returned (including
 disabled optional cells). Exceptions produce `FAILED` and a traceback; an archive
