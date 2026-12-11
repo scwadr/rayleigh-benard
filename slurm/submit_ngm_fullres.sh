@@ -74,12 +74,15 @@ if [[ $mode == diagnose* ]]; then
     exit 0
 fi
 test_steps=${TEST_STEPS:-10}
-test_job=$(simulate test "$test_steps" "$test_steps" "$test_steps" 0-5)
+dt=${DT:-2.4039e-5}
+cp dedalus/paper-test/rayleigh_benard.py dedalus/paper_workflow.py "$run/src/"
+realpath -e "${PAPER_SNAPSHOTS:-$scratch/snaps_paper}" > "$run/paper-snapshots.txt"
+test_job=$(simulate test "$test_steps" 1 1 0-5)
 echo "test array $test_job" | tee -a "$run/jobs.txt"
 gate=$(compare test "$test_job")
 echo "test comparison $gate" | tee -a "$run/jobs.txt"
 if [[ $mode == full ]]; then
-    prod=$(simulate production "${STEPS:-10000}" "${FIELD_EVERY:-1000}" "${DIAG_EVERY:-100}" 0-2 \
+    prod=$(simulate production "${STEPS:-100}" "${FIELD_EVERY:-1}" "${DIAG_EVERY:-1}" 0-2 \
         --dependency="afterok:$gate" --kill-on-invalid-dep=yes)
     echo "production array $prod" | tee -a "$run/jobs.txt"
     analysis=$(compare production "$prod")
