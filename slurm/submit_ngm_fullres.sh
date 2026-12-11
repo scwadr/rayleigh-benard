@@ -24,9 +24,13 @@ delta=${DELTA:-0.03712011342456736}
 tol=${TEST_RTOL:-1e-4}
 echo "Workflow directory: $run"
 
+placement=(--constraint=amd)
+if [[ -n ${PACE_PARTITION:-} ]]; then
+    placement=(--partition="$PACE_PARTITION")
+fi
 submit() {
     local id
-    id=$(sbatch --parsable --chdir="$run" --output="$run/%x-%A_%a.out" "$@") || return 1
+    id=$(sbatch --parsable "${placement[@]}" --chdir="$run" --output="$run/%x-%A_%a.out" "$@") || return 1
     echo "${id%%;*}"
 }
 worker="$run/src/ngm_fullres.sbatch"

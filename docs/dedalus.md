@@ -198,6 +198,8 @@ configurable. Each paper test task defaults to 8 MPI ranks on one AMD node,
 256 GB total requested memory and one hour. Use `TEST_MPI_RANKS`, `TEST_MEMORY`,
 and `TEST_WALLTIME` for test-specific overrides. An explicit `MPI_RANKS` or
 `WALLTIME` applies to tests unless its test-specific override is set.
+Set `PACE_PARTITION=cpu-gnr` on the submission command to place all jobs,
+including comparisons, on Intel Granite Rapids. The default placement is AMD.
 Production defaults to 64 MPI ranks, node memory and eight hours. Use the measured test runtime
 and memory on PACE to size production. Record the printed directory as `run`
 to check the submitted jobs and results:
