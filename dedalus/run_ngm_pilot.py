@@ -80,10 +80,16 @@ def main():
     refinement = parser.add_mutually_exclusive_group()
     refinement.add_argument("--stage1-refinement", choices=("control", "refined"))
     refinement.add_argument("--all-stage-refinement", choices=("control", "refined"))
+    parser.add_argument("--hzz-test", choices=("control", "omit_hzz_dx"))
+    parser.add_argument("--audit-retained", action="store_true")
     parser.add_argument("--checkpoint", type=Path, help="Prepared same-grid Dedalus state")
     parser.add_argument("--index", type=int, default=-1, help="Write index within checkpoint")
     args = parser.parse_args()
     mode = args.stage1_refinement or args.all_stage_refinement
+    if args.audit_retained and args.hzz_test != "omit_hzz_dx":
+        parser.error("audit-retained requires the omit_hzz_dx branch")
+    if args.hzz_test and args.all_stage_refinement != "refined":
+        parser.error("hzz-test requires all-stage refinement in both branches")
     if mode and (not args.stage_test or args.model != "ngm4"):
         parser.error("refinement requires the momentum-only NGM4 stage test")
     if args.audit_stage1 and not args.stage_test:
@@ -135,6 +141,9 @@ def main():
     sgs = build_ngm(d3, coords, u, b, ex, ez, delta=args.delta,
                     stress_model=stress_model, scalar_model=scalar_model)
     force, scalar_force = sgs["sgs_force"], sgs["sgs_scalar_force"]
+    if args.hzz_test == "omit_hzz_dx":
+        from ngm_closures import hzz_dx_force
+        force = force - hzz_dx_force(d3, coords, u, ex, ez, args.delta)
     dux = dz(ux)
     problem = d3.IVP([p, b, u, tau_p, tau_b1, tau_b2, tau_u1, tau_u2], namespace=locals())
     problem.add_equation("trace(grad_u) + tau_p = 0")
@@ -185,6 +194,10 @@ def main():
             settings["stage1_refinement"] = args.stage1_refinement
         if args.all_stage_refinement:
             settings["all_stage_refinement"] = args.all_stage_refinement
+        if args.hzz_test:
+            settings["hzz_test"] = args.hzz_test
+        if args.audit_retained:
+            settings["audit_retained"] = True
         (out / "settings.json").write_text(json.dumps(settings, indent=2))
 
     if args.padding_test or args.stage_test:
@@ -251,6 +264,10 @@ def main():
             capture_phase("stage0")
 
             def record_stage(number):
+                if args.hzz_test and number in (3, 4):
+                    from audit_hzz import compare_force
+                    compare_force(solver, momentum_eq, number - 1, u, b, coords, ex, ez,
+                                  args.delta, args.hzz_test, out, args.audit_retained)
                 if args.all_stage_refinement or (args.stage1_refinement and number == 1):
                     from refine_stage1 import inspect_stage
                     inspect_stage(solver, args.dt, number, bottom_slip_eq, top_slip_eq,

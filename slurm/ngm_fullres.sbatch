@@ -1,7 +1,6 @@
 #!/bin/bash
 #SBATCH --account=gts-rg119
 #SBATCH --qos=embers
-#SBATCH --constraint=amd
 #SBATCH --nodes=1
 #SBATCH --cpus-per-task=1
 #SBATCH --mem=0
@@ -43,6 +42,12 @@ elif [[ $stage == diagnose-padding ]]; then
     paddings=(1.5 2.0)
     variant=${paddings[task]}
     trace_args+=(--feedback momentum --padding-test "$variant")
+elif [[ $stage == diagnose-hzz-refinement || $stage == diagnose-retained-refinement ]]; then
+    model=ngm4
+    branches=(control omit_hzz_dx)
+    variant=${branches[task]}
+    trace_args+=(--feedback momentum --stage-test --all-stage-refinement refined --hzz-test "$variant")
+    if [[ $stage == diagnose-retained-refinement ]]; then trace_args+=(--audit-retained); fi
 elif [[ $stage == diagnose-refinement || $stage == diagnose-all-stage-refinement ]]; then
     model=ngm4
     branches=(control refined)
@@ -66,6 +71,15 @@ fi
 out="$run/$stage/$variant/$model"
 mkdir -p "$out-work"
 cd "$out-work"
+if [[ $stage == test || $stage == production ]]; then
+    mpiexec -n "$SLURM_NTASKS" python -m mpi4py "$run/src/rayleigh_benard.py" \
+        --model "$model" --checkpoint "$3" --index "$4" --dt "$dt" --delta "$6" \
+        --steps "$steps" --save-every "$fields" --diagnostics-every "$diagnostics" --output "$out"
+    if [[ $stage == test && $task == 0 ]]; then
+        python "$run/src/compare_ngm_fullres.py" "$run" test --rtol "${TEST_RTOL:-1e-4}" --replay-only
+    fi
+    exit 0
+fi
 mpiexec -n "$SLURM_NTASKS" python -m mpi4py "$run/src/run_ngm_pilot.py" \
     --model "$model" --nx 4096 --nz 1536 --checkpoint "$3" --index "$4" \
     --dt "$dt" --delta "$6" --steps "$steps" --save-every "$fields" \

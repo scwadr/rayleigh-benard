@@ -3,8 +3,8 @@
 set -euo pipefail
 mode=${1:-test}
 case "$mode" in
-    test|full|diagnose|diagnose-dns|diagnose-feedback|diagnose-padding|diagnose-stages|diagnose-stage1|diagnose-refinement|diagnose-all-stage-refinement) ;;
-    *) echo "Usage: bash slurm/submit_ngm_fullres.sh {test|full|diagnose|diagnose-dns|diagnose-feedback|diagnose-padding|diagnose-stages|diagnose-stage1|diagnose-refinement|diagnose-all-stage-refinement}" >&2; exit 2 ;;
+    test|full|diagnose|diagnose-dns|diagnose-feedback|diagnose-padding|diagnose-stages|diagnose-stage1|diagnose-refinement|diagnose-all-stage-refinement|diagnose-hzz-refinement|diagnose-retained-refinement) ;;
+    *) echo "Usage: bash slurm/submit_ngm_fullres.sh {test|full|diagnose|diagnose-dns|diagnose-feedback|diagnose-padding|diagnose-stages|diagnose-stage1|diagnose-refinement|diagnose-all-stage-refinement|diagnose-hzz-refinement|diagnose-retained-refinement}" >&2; exit 2 ;;
 esac
 scratch=/storage/scratch1/2/ashelestov3
 input=$(realpath -e "${CHECKPOINT:-$scratch/check_paper_stabilized/check_paper_stabilized_s1.h5}")
@@ -24,9 +24,16 @@ delta=${DELTA:-0.03712011342456736}
 tol=${TEST_RTOL:-1e-4}
 echo "Workflow directory: $run"
 
+placement=(--constraint=amd)
+if [[ -n ${PACE_PARTITION:-} ]]; then
+    placement=(--partition="$PACE_PARTITION")
+    if [[ $PACE_PARTITION == cpu-gnr ]]; then
+        placement+=(--constraint=graniterapids)
+    fi
+fi
 submit() {
     local id
-    id=$(sbatch --parsable --chdir="$run" --output="$run/%x-%A_%a.out" "$@") || return 1
+    id=$(sbatch --parsable "${placement[@]}" --chdir="$run" --output="$run/%x-%A_%a.out" "$@") || return 1
     echo "${id%%;*}"
 }
 worker="$run/src/ngm_fullres.sbatch"
@@ -47,10 +54,15 @@ if [[ $mode == diagnose-padding || $mode == diagnose-stages || $mode == diagnose
     if [[ $mode != diagnose-padding ]]; then cp dedalus/trace_ngm_stages.py "$run/src/"; fi
     if [[ $mode == diagnose-stage1 ]]; then cp dedalus/audit_stage1.py "$run/src/"; fi
     if [[ $mode == diagnose-*refinement ]]; then cp dedalus/refine_stage1.py "$run/src/"; fi
+    tasks=0-1
+    if [[ $mode == diagnose-retained-refinement ]]; then tasks=1; fi
+    if [[ $mode == diagnose-hzz-refinement || $mode == diagnose-retained-refinement ]]; then
+        cp dedalus/audit_hzz.py "$run/src/"
+    fi
     dt=${DT:-1e-6}
     MPI_RANKS=${MPI_RANKS:-8}
     WALLTIME=${WALLTIME:-00:30:00}
-    job=$(simulate "$mode" 1 1 1 0-1 --mem="${MEMORY:-256G}")
+    job=$(simulate "$mode" 1 1 1 "$tasks" --mem="${MEMORY:-256G}")
     echo "${mode#diagnose-} test array $job" | tee -a "$run/jobs.txt"
     if [[ $mode == diagnose-stage1 ]]; then
         analysis=$(submit --job-name=ngm_stage1_compare --ntasks=1 --mem=8G --time=00:10:00 \
@@ -69,12 +81,16 @@ if [[ $mode == diagnose* ]]; then
     exit 0
 fi
 test_steps=${TEST_STEPS:-10}
-test_job=$(simulate test "$test_steps" "$test_steps" "$test_steps" 0-5)
+dt=${DT:-2.4039e-5}
+cp dedalus/paper-test/rayleigh_benard.py dedalus/paper_workflow.py "$run/src/"
+realpath -e "${PAPER_SNAPSHOTS:-$scratch/snaps_paper}" > "$run/paper-snapshots.txt"
+test_job=$(MPI_RANKS=${TEST_MPI_RANKS:-${MPI_RANKS:-8}} WALLTIME=${TEST_WALLTIME:-${WALLTIME:-01:00:00}} \
+    simulate test "$test_steps" 1 1 0-5 --mem="${TEST_MEMORY:-256G}")
 echo "test array $test_job" | tee -a "$run/jobs.txt"
 gate=$(compare test "$test_job")
 echo "test comparison $gate" | tee -a "$run/jobs.txt"
 if [[ $mode == full ]]; then
-    prod=$(simulate production "${STEPS:-10000}" "${FIELD_EVERY:-1000}" "${DIAG_EVERY:-100}" 0-2 \
+    prod=$(simulate production "${STEPS:-100}" "${FIELD_EVERY:-1}" "${DIAG_EVERY:-1}" 0-2 \
         --dependency="afterok:$gate" --kill-on-invalid-dep=yes)
     echo "production array $prod" | tee -a "$run/jobs.txt"
     analysis=$(compare production "$prod")

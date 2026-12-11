@@ -24,6 +24,9 @@ To run and plot using e.g. 4 processes:
 """
 
 import numpy as np
+import argparse
+from pathlib import Path
+import sys
 import dedalus.public as d3
 import logging
 from dedalus.extras.plot_tools import plot_bot_2d
@@ -43,6 +46,23 @@ stop_sim_time = 52.1
 timestepper = d3.RK443 #default RK222 !!!!
 max_timestep = 0.01
 dtype = np.float64
+paper_dt = 1/100*2.4039e-03
+paper_steps = 100
+parser = argparse.ArgumentParser()
+parser.add_argument("--model", choices=("none", "ngm2", "ngm4"), default="none")
+parser.add_argument("--output", type=Path)
+parser.add_argument("--delta", type=float, default=0.03712011342456736)
+parser.add_argument("--checkpoint", type=Path, default=Path("/storage/scratch1/2/ashelestov3/check_paper_stabilized/check_paper_stabilized_s1.h5"))
+parser.add_argument("--index", type=int, default=-1)
+parser.add_argument("--steps", type=int, default=paper_steps)
+parser.add_argument("--dt", type=float, default=paper_dt)
+parser.add_argument("--save-every", type=int, default=1)
+parser.add_argument("--diagnostics-every", type=int, default=1)
+args = parser.parse_args()
+if args.output and Path(__file__).parent.name == "paper-test":
+    sys.path.append(str(Path(__file__).resolve().parents[1]))
+if args.model != "none" and args.output is None:
+    parser.error("NGM runs require a separate --output directory")
 
 # Bases
 coords = d3.CartesianCoordinates('x', 'z')
@@ -79,10 +99,21 @@ grad_b = d3.grad(b) + ez*lift(tau_b1) # First-order reduction
 # --- Problem Definition ---
 # First-order form: "div(f)" becomes "trace(grad_f)"
 # First-order form: "lap(f)" becomes "div(grad_f)"
+momentum_rhs = "- u@grad(u)"
+buoyancy_rhs = "- u@grad(b)"
+sgs_flux_z = 0
+if args.model != "none":
+    # The Slurm workflow snapshots this module next to the driver.
+    from ngm_closures import build_ngm
+    sgs = build_ngm(d3, coords, u, b, ex, ez, delta=args.delta,
+                    stress_model=args.model, scalar_model=args.model)
+    force, scalar_force, sgs_flux_z = sgs["sgs_force"], sgs["sgs_scalar_force"], sgs["sgs_phi_z"]
+    momentum_rhs += " + force"
+    buoyancy_rhs += " + scalar_force"
 problem = d3.IVP([p, b, u, tau_p, tau_b1, tau_b2, tau_u1, tau_u2], namespace=locals())
 problem.add_equation("trace(grad_u) + tau_p = 0")
-problem.add_equation("dt(b) - kappa*div(grad_b) + lift(tau_b2) = - u@grad(b)")
-problem.add_equation("dt(u) - nu*div(grad_u) + grad(p) - b*ez + lift(tau_u2) = - u@grad(u)")
+problem.add_equation("dt(b) - kappa*div(grad_b) + lift(tau_b2) = " + buoyancy_rhs)
+problem.add_equation("dt(u) - nu*div(grad_u) + grad(p) - b*ez + lift(tau_u2) = " + momentum_rhs)
 
 # Buoyancy (Temperature) boundaries
 problem.add_equation("b(z=0) = Lz")
@@ -103,7 +134,12 @@ solver = problem.build_solver(timestepper)
 solver.stop_sim_time = stop_sim_time
 
 # Initial conditions
-solver.load_state('/storage/scratch1/2/ashelestov3/check_paper_stabilized/check_paper_stabilized_s1.h5')
+write, _ = solver.load_state(str(args.checkpoint), index=args.index)
+if args.output:
+    from paper_workflow import run_comparison_trajectory
+    run_comparison_trajectory(solver, args, write, u, b, p, u_z, sgs_flux_z, coords, kappa,
+                              Nx, Nz, Rayleigh, Prandtl, dealias)
+    raise SystemExit(0)
 
 # Analysis #/storage/scratch1/2/ashelestov3/snaps_2048_1e8
 snapshots = solver.evaluator.add_file_handler('/storage/scratch1/2/ashelestov3/snaps_paper', iter = 1, max_writes=2e9)
@@ -115,9 +151,9 @@ snapshots.add_task(p, name='pressure')
 print (b.domain == p.domain == solver.state[0].domain)
 
 
-dt = 1/100*2.4039e-03
+dt = args.dt
 
-solver.stop_sim_time = solver.sim_time + dt*100
+solver.stop_sim_time = solver.sim_time + dt*args.steps
 
 # CFL
 CFL = d3.CFL(solver, initial_dt=max_timestep, cadence=10, safety=0.1, threshold=0.05,
