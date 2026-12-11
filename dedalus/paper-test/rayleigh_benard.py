@@ -23,6 +23,7 @@ To run using 4 processes:
 
 import numpy as np
 import argparse
+import json
 from pathlib import Path
 import sys
 import dedalus.public as d3
@@ -47,7 +48,8 @@ dtype = np.float64
 paper_dt = 1/100*2.4039e-03
 paper_steps = 100
 parser = argparse.ArgumentParser()
-parser.add_argument("--model", choices=("none", "ngm2", "ngm4"), default="none")
+parser.add_argument("--model", choices=("none", "ngm2", "ngm4", "gauss-ngm4", "ngm6"), default="none")
+parser.add_argument("--ngm6-fit", type=Path)
 parser.add_argument("--output", type=Path)
 parser.add_argument("--delta", type=float, default=0.03712011342456736)
 parser.add_argument("--checkpoint", type=Path, default=Path("/storage/scratch1/2/ashelestov3/check_paper_stabilized/check_paper_stabilized_s1.h5"))
@@ -57,6 +59,8 @@ parser.add_argument("--dt", type=float, default=paper_dt)
 parser.add_argument("--save-every", type=int, default=1)
 parser.add_argument("--diagnostics-every", type=int, default=1)
 args = parser.parse_args()
+if (args.model == "ngm6") != bool(args.ngm6_fit):
+    parser.error("--ngm6-fit must be supplied exactly for NGM6")
 if args.output and Path(__file__).parent.name == "paper-test":
     sys.path.append(str(Path(__file__).resolve().parents[1]))
 if args.model != "none" and args.output is None:
@@ -104,7 +108,8 @@ if args.model != "none":
     # The Slurm workflow snapshots this module next to the driver.
     from ngm_closures import build_ngm
     sgs = build_ngm(d3, coords, u, b, ex, ez, delta=args.delta,
-                    stress_model=args.model, scalar_model=args.model)
+                    stress_model=args.model, scalar_model=args.model,
+                    sixth_fit=json.loads(args.ngm6_fit.read_text()) if args.ngm6_fit else None)
     force, scalar_force, sgs_flux_z = sgs["sgs_force"], sgs["sgs_scalar_force"], sgs["sgs_phi_z"]
     momentum_rhs += " + force"
     buoyancy_rhs += " + scalar_force"
