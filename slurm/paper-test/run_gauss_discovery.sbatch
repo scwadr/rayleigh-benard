@@ -2,7 +2,7 @@
 #SBATCH --job-name=rb_gauss_discovery
 #SBATCH --account=gts-rg119
 #SBATCH --qos=embers
-#SBATCH --constraint=amd
+#SBATCH --constraint=intel
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=64
