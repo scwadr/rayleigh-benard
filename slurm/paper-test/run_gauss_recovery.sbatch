@@ -2,7 +2,8 @@
 #SBATCH --job-name=rb_gauss
 #SBATCH --account=gts-rg119
 #SBATCH --qos=embers
-#SBATCH --constraint=intel
+#SBATCH --partition=cpu-gnr
+#SBATCH --constraint=graniterapids
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=4

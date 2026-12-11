@@ -206,7 +206,8 @@ def submit(parent=None, data=None, resume=None, reuse=None, extend_ngm6=False, s
     if data is not None:
         (folder / "data_path.txt").write_text(str(Path(data).resolve()))
     def schedule(action, options):
-        return subprocess.check_output(["sbatch", "--parsable", "--constraint=intel", "--chdir", str(ROOT),
+        return subprocess.check_output(["sbatch", "--parsable", "--partition=cpu-gnr",
+            "--constraint=graniterapids", "--chdir", str(ROOT),
             "--job-name=gauss_flux_" + action, "--output", str(runtime / "%x-%A_%a.out"),
             *options, str(runtime/"run_gauss_flux_sweep.sbatch"), action, str(folder),
             str(runtime)], text=True).strip().split(";")[0]
