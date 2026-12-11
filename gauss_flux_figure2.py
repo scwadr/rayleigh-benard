@@ -1,7 +1,7 @@
 """Pointwise Figure 2 checks for a live Copy2-Gauss kernel on PACE.
 
     from gauss_flux_figure2 import plot_flux
-    output = plot_flux(globals())
+    output = plot_flux(globals())  # submit the matched-width PACE sweep
 """
 
 import csv
@@ -162,8 +162,14 @@ def _tile(ns, it, start, stop, operators, weights, coeffs, snapshot):
     return out
 
 
-def plot_flux(ns, interpolated_dir=None):
-    """Run in the completed Gauss notebook; outputs go under its scratch run."""
+def plot_flux(ns):
+    """Submit the Figure 2 scale sweep independently of this kernel."""
+    from gauss_flux_sweep import submit
+    return submit(Path(ns["run_dir"]), ns["archive_path"])
+
+
+def plot_single_width_flux(ns, interpolated_dir=None):
+    """Optional single-width diagnostic for the completed Gauss discovery run."""
     x, z, times = (np.asarray(ns[key]) for key in ("x", "y", "t"))
     delta = float(ns["delta"])
     if not np.isclose(delta, UNIFORM_DELTA, atol=0, rtol=1e-10):
