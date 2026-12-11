@@ -1,6 +1,9 @@
 # Agent instructions
 
 - Commit each logical change.
+- Use Git exclusively to sync repository files between this workspace and PACE.
+  Never connect to PACE via SSH or SCP. Provide Bash and Slurm commands for
+  the user to run from their PACE shell.
 - Programs run only on remote headless Georgia Tech PACE. Do not run scientific
   tests or pipelines locally; use static source, notebook JSON, and whitespace
   checks. State what was and was not validated.
@@ -33,9 +36,8 @@ export TMPDIR="$RB_DATA/tmp" XDG_CACHE_HOME="$RB_DATA/cache"
 git rev-parse HEAD > "$RB_DATA/repository-commit.txt"
 ```
 
-Copy existing papers or other research materials using
-`scp /path/to/material user@your-pace-login:/absolute/scratch/path/materials/`
-or copy them directly on PACE. Verify the copy before removing the original.
+From the PACE shell, copy existing research materials on PACE to scratch.
+Verify the copy before removing the original.
 Point workflow inputs and outputs to scratch with the settings in
 [README.md](README.md), [docs/gauss.md](docs/gauss.md),
 [docs/sweeps.md](docs/sweeps.md), and [docs/dedalus.md](docs/dedalus.md).
