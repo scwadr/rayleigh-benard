@@ -5,7 +5,7 @@
 #SBATCH --partition=cpu-gnr
 #SBATCH --constraint=graniterapids
 #SBATCH --nodes=1
-#SBATCH --cpus-per-task=1
+#SBATCH --cpus-per-task=4
 set -eo pipefail
 
 if [[ $1 == --worker ]]; then
