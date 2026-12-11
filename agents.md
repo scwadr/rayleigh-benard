@@ -5,7 +5,10 @@
   tests or pipelines locally; use static source, notebook JSON, and whitespace
   checks. State what was and was not validated.
 - Both pipelines use the pinned external `PySPIDER`; leave it unmodified and
-  do not reintroduce a vendored implementation. See `pyspider_runtime.py`.
+  do not reintroduce a vendored implementation. The `pyspider-runtime` cell in
+  `COnvection-FILTER-Copy2.ipynb` handles package selection and source snapshots.
+- Keep the native Gauss workflow definitions in its discovery notebook. Slurm
+  launchers should select notebook cells instead of maintaining Python copies.
 - Preserve Copy2's tagged workflow cells. Keep model discovery and run archiving
   in notebook cells; save unique archives of candidates, errors, settings, data
   identity, source/package snapshots, and simulation parameters. Never overwrite

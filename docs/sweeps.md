@@ -121,7 +121,7 @@ All generated workflow files are under this scratch base:
 Discovery plots are `figure2_tau_P1_vs_delta.*` through `P5` and the equivalent
 `figure2_phi_P1_vs_delta.*` through `P5` with default predictor budgets. The
 prescribed-only plots are `figure2_tau_N0_vs_delta.*` and
-`figure2_phi_N0_vs_delta.*`. Each is saved as PNG, PDF and SVG. Every comparison
+`figure2_phi_N0_vs_delta.*`. Each is saved as PNG and SVG. Every comparison
 directory also contains `analysis.json`, `analysis.txt`, `metrics.csv`, source
 copies, the scale measurement/plan, and a completion or failure marker.
 Plots have closure accuracy, local-flux accuracy and mean-flux ratio panels.

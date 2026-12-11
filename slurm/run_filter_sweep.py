@@ -19,10 +19,7 @@ import time
 import traceback
 from uuid import uuid4
 
-# Slurm also executes this file directly from the scratch working directory.
 REPO_ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(REPO_ROOT))
-from pyspider_runtime import snapshot_pyspider
 
 SCRATCH_ROOT = Path('/storage/scratch1/2/ashelestov3')
 DEFAULT_OUTPUT_ROOT = SCRATCH_ROOT / 'rayleigh-benard' / 'filter_sweeps'
@@ -63,14 +60,19 @@ def scratch_working_copy(root, source):
     work.mkdir(parents=True, exist_ok=False)
     files = [source / name for name in ('COnvection-FILTER-Copy2.ipynb',
              'prepare-numpy-files-interpolate.py', 'slurm/run_filter_sweep.py',
-             'pyspider_runtime.py', 'requirements-pyspider.txt')]
+             'requirements-pyspider.txt')]
     files += list((source / 'dedalus' / 'paper-test').glob('*.py'))
     files += list((source / 'slurm').glob('*.sbatch'))
     for path in files:
         destination = work / path.relative_to(source)
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(path, destination)
-    snapshot_pyspider(work)
+    notebook = work / 'COnvection-FILTER-Copy2.ipynb'
+    cells = json.loads(notebook.read_bytes())['cells']
+    runtime, = [cell for cell in cells if cell['id'] == 'pyspider-runtime']
+    namespace = {}
+    exec(compile(''.join(runtime['source']), f'{notebook}::pyspider-runtime', 'exec'), namespace)
+    namespace['snapshot_pyspider'](work)
     globals()['SOURCE_REPO'] = str(source)
     sys.path.insert(0, str(work))
     os.chdir(work)
@@ -295,6 +297,7 @@ def run_notebook(args):
         allowed.add('baseline_residuals')
     if not args.skip_flux:
         allowed.add('flux')
+    allowed.add('pyspider-runtime')
     flux_cells = [cell for cell in notebook['cells'] if 'pace:flux' in cell.get('metadata', {}).get('tags', [])]
     if len(flux_cells) != 1 or flux_cells[0]['id'] != 'dc5ac1e7':
         raise RuntimeError('Expected only the successful replacement cell dc5ac1e7 in the batch flux stage')

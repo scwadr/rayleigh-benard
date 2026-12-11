@@ -1,7 +1,7 @@
 # Native Gauss workflows on PACE
 
 Use `prepare-numpy-files-chebyshev-gauss.ipynb` with the tagged Gauss discovery notebook.
-Both use the pinned external PySPIDER selected by `pyspider_runtime.py`. Run launchers from the repository root.
+Both use the pinned external PySPIDER selected by the shared `pyspider-runtime` notebook cell. Run launchers from the repository root.
 
 ## Installation
 
@@ -76,7 +76,7 @@ and verifies that the imported package comes from that distribution.
 
 `COnvection-FILTER-Copy2-Chebyshev-Gauss.ipynb` is a separate, tagged discovery
 notebook. It uses
-the same pinned external PySPIDER selected by `pyspider_runtime.py`; no package
+the same pinned external PySPIDER selected by the shared `pyspider-runtime` notebook cell; no package
 implementation is copied into the repository.
 
 ### Port coverage
@@ -137,7 +137,7 @@ claim of numerical equivalence with Copy2 or physical validation is made.
 
 ### NGM2, NGM4 and NGM6 candidate discovery only
 
-In a fresh kernel, leave `baseline_residuals` enabled. Run code cells **1–7**
+In a fresh kernel, run the five support cells at the top and leave `baseline_residuals` enabled. Run workflow cells **1–7**
 and **17–27**, in order, counting the configuration cell as 1. Cells 1–7
 prepare the measured SGS fields and weak integration. Cell 17 fits the
 NGM2 gradient coefficient for stress and buoyancy flux. Cells 18–24 search
@@ -199,9 +199,9 @@ writes a new scratch directory. Pass a notebook's printed `DISCOVERY RUN` direct
 to `score-run`, or a six-width sweep directory to the other two commands.
 
 ```bash
-python -m slurm.gauss_flux_sweep score-run "$run"       # one filter width; gauss.csv
-python -m slurm.gauss_flux_sweep reuse "$sweep"        # six widths; metrics and Figure 2
-python -m slurm.gauss_flux_sweep extend-ngm6 "$sweep"  # reuse P1-P3; fit missing sixth-order models
+bash slurm/run_gauss_flux_sweep.sh score-run "$run"       # one filter width; gauss.csv
+bash slurm/run_gauss_flux_sweep.sh reuse "$sweep"        # six widths; metrics and Figure 2
+bash slurm/run_gauss_flux_sweep.sh extend-ngm6 "$sweep"  # reuse P1-P3; fit missing sixth-order models
 ```
 
 The archive cell after the closure regressions saves coefficients, term names
@@ -229,7 +229,7 @@ mean squared errors on both time intervals. The Figure 2 flux curves use **all**
 snapshots for comparability with Copy2. Independent DNS runs are needed to
 assess generalization. The notebook saves the candidates, selected fits and
 partial sufficient statistics under `pace_ngm6_*`. The six-width collector
-writes `gauss_ngm_orders_vs_delta.png` and PDF when sixth-order fits exist.
+writes `gauss_ngm_orders_vs_delta.png` when sixth-order fits exist.
 
 ### Interpolated reference on scratch
 
@@ -251,9 +251,9 @@ export GAUSS_INTERPOLATED_REFERENCE="$archive/rundata"
 
 ### Archives and success checks
 
-For the six-width Figure 2 comparison, run `python -m slurm.gauss_flux_sweep submit`
+For the six-width Figure 2 comparison, run `bash slurm/run_gauss_flux_sweep.sh submit`
 from the repository root in the SPIDER environment. To finish an earlier sweep,
-run `python -m slurm.gauss_flux_sweep resume /absolute/scratch/flux_scale_sweep_...`.
+run `bash slurm/run_gauss_flux_sweep.sh resume /absolute/scratch/flux_scale_sweep_...`.
 The launcher submits pending widths as Slurm array tasks using
 `slurm/run_gauss_flux_sweep.sbatch` and schedules the plot job after the array.
 Like the interpolated sweep, each width requests 64 CPUs, node memory, and

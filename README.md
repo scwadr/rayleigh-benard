@@ -89,7 +89,7 @@ Restart notebook kernels after changing packages.
 
 The requirements file installs commit `ccc892cdc84fb183c13531a7fa654132acbe1818`
 from `pjo0213/PySPIDER:upstream-plus-quadrature`, not the latest branch head.
-`pyspider_runtime.py` checks the selected package revision and imported path.
+The `pyspider-runtime` cell in the Copy2 notebook checks the package revision and imported path.
 The sweep runner snapshots that package into each scratch working directory;
 new run archives store its source hashes and revision. Leave `SPIDER_CHECKOUT`
 unset for the pip installation, or point it to a clean checkout of the same pin.
