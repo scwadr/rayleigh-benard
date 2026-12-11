@@ -23,7 +23,6 @@ def build_ngm(d3, coords, u, b, ex, ez, *, delta, stress_model="ngm2", scalar_mo
     delta is an isotropic physical width, not a grid-point count. Choose stress
     and scalar closures independently from none/ngm2/ngm4 for ablation studies.
     Use physical u and b, never the solver's tau-lifted grad_u or grad_b.
-    verify_ngm_operators.py checks these expressions against analytic fields.
     """
     orders = {"none": 0, "ngm2": 2, "ngm4": 4}
     if stress_model not in orders or scalar_model not in orders:

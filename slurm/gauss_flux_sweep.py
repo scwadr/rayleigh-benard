@@ -1,4 +1,4 @@
-"""PACE Figure 2 sweep. Submit with python gauss_flux_sweep.py submit."""
+"""PACE Figure 2 sweep. Submit with python -m slurm.gauss_flux_sweep submit."""
 
 import argparse
 import csv
@@ -13,10 +13,12 @@ from uuid import uuid4
 
 import numpy as np
 
-from gauss_flux_figure2 import METRICS, TARGETS, UNIFORM_COEFF, UNIFORM_DELTA, _moments
+from .gauss_flux_figure2 import METRICS, TARGETS, UNIFORM_COEFF, UNIFORM_DELTA, _moments
 
 
-ROOT = Path(__file__).resolve().parent
+SOURCE = Path(__file__).resolve().parents[1]
+ROOT = Path(os.environ.get("GAUSS_REPO_ROOT", SOURCE))
+SCRATCH = Path("/storage/scratch1/2/ashelestov3/rayleigh-benard")
 NOTEBOOK = "COnvection-FILTER-Copy2-Chebyshev-Gauss.ipynb"
 MODELS = ("Discovered P1", "Discovered P2", "Discovered P3", "NGM2 (Clark)", "NGM4")
 COLORS = ("#1479b8", "#ff871c", "#299c32", "#565656", "#c75600")
@@ -146,9 +148,15 @@ def archived_widths(source, plan):
     return {str(i): record for i,(_,record) in records.items()}
 
 
+def reference_directory(sweep=None):
+    if sweep is not None and (sweep / "reference_path.txt").is_file():
+        return Path((sweep / "reference_path.txt").read_text().strip())
+    return Path(os.environ.get("GAUSS_INTERPOLATED_REFERENCE", SCRATCH / "reference/interpolated")).resolve()
+
+
 def submit(parent=None, data=None, resume=None, reuse=None, extend_ngm6=False, single=False):
     """Schedule each width separately, followed by an automatic comparison."""
-    plan = _json(ROOT / "rundata/scale_plan.json")
+    previous = Path(resume or reuse).resolve() if resume or reuse else None
     if single:
         settings = returned_file(Path(reuse),"pace_library-7_*/integration-settings_*.json")
         if settings is None:
@@ -157,7 +165,18 @@ def submit(parent=None, data=None, resume=None, reuse=None, extend_ngm6=False, s
         plan = dict(single=True,delta=[settings["delta"]],
                     delta_dx=[settings["config"]["filter_delta_dx"]])
     else:
-        uniform = _uniform(plan, ROOT / "rundata/metrics.csv")
+        reference = reference_directory(previous)
+        if not (reference / "scale_plan.json").is_file():
+            raise FileNotFoundError(
+                f"Missing interpolated reference at {reference}. Set GAUSS_INTERPOLATED_REFERENCE "
+                "to the completed scratch archive described in docs/gauss.md."
+            )
+        plan = _json(reference / "scale_plan.json")
+        uniform = _uniform(plan, reference / "metrics.csv")
+        for idx in range(len(plan["delta"])):
+            moments = reference / f"sources/width_{idx:03d}/source_flux_moments.npz"
+            if not moments.is_file():
+                raise FileNotFoundError(f"Missing interpolated reference moments at {moments}")
     saved = archived_widths(reuse,plan) if reuse else None
     parent = Path(parent or os.environ.get("SPIDER_ARCHIVES",
                   "/storage/scratch1/2/ashelestov3/rayleigh-benard/gauss-discovery"))
@@ -178,7 +197,10 @@ def submit(parent=None, data=None, resume=None, reuse=None, extend_ngm6=False, s
         folder = Path(resume).resolve()
         if _json(folder/"scale_plan.json") != plan:
             raise ValueError("Resume directory uses a different scale plan")
-        _validate(_rows(folder/"interpolated.csv"), plan)
+        recorded_rows = _rows(folder/"interpolated.csv")
+        _validate(recorded_rows, plan)
+        if recorded_rows != [{k: "" if v is None else str(v) for k, v in r.items()} for r in uniform]:
+            raise ValueError("Resume directory uses different interpolated scores")
         # Earlier interactive submissions could inherit SPIDER_DATA without
         # writing data_path.txt. Pin subsequent jobs to the recorded input.
         previous_inputs = {_json(p)["archive"]["path"] for p in
@@ -191,11 +213,14 @@ def submit(parent=None, data=None, resume=None, reuse=None, extend_ngm6=False, s
             else:
                 with (folder/"data_path.txt").open("x") as stream:
                     stream.write(recorded)
+    if not single and not (folder / "reference_path.txt").exists():
+        with (folder / "reference_path.txt").open("x") as stream:
+            stream.write(str(reference) + "\n")
     runtime = folder / ("batch_" + uuid4().hex)
-    runtime.mkdir()
-    for source in (Path(__file__), ROOT / "gauss_flux_figure2.py", ROOT / "gauss_ngm6.py", ROOT / NOTEBOOK,
-                   ROOT / "slurm/run_gauss_flux_sweep.sbatch"):
-        shutil.copyfile(source, runtime / source.name)
+    (runtime / "slurm").mkdir(parents=True)
+    for name in ("slurm/gauss_flux_sweep.py", "slurm/gauss_flux_figure2.py", "gauss_ngm6.py",
+                 "gauss_matrix_assembly.py", "pyspider_runtime.py", NOTEBOOK, "slurm/run_gauss_flux_sweep.sbatch"):
+        shutil.copyfile(ROOT / name, runtime / name)
     (runtime / "calibrations.json").write_text(json.dumps(dict(
         reference_delta=UNIFORM_DELTA, coefficient_order=["stress trace", "signed stress STF", "phi"],
         interpolated=UNIFORM_COEFF, gauss=GAUSS_COEFF, gauss_fit_commit="d0972d4",
@@ -209,7 +234,7 @@ def submit(parent=None, data=None, resume=None, reuse=None, extend_ngm6=False, s
         return subprocess.check_output(["sbatch", "--parsable", "--partition=cpu-gnr",
             "--constraint=graniterapids", "--chdir", str(ROOT),
             "--job-name=gauss_flux_" + action, "--output", str(runtime / "%x-%A_%a.out"),
-            *options, str(runtime/"run_gauss_flux_sweep.sbatch"), action, str(folder),
+            *options, str(runtime/"slurm/run_gauss_flux_sweep.sbatch"), action, str(folder),
             str(runtime)], text=True).strip().split(";")[0]
     print("Sweep archive:", folder, flush=True)
     pending = [str(i) for i in range(len(plan["delta"])) if not any(
@@ -252,7 +277,7 @@ def _run_width(folder, idx, dest):
     os.environ.update(MPLBACKEND="Agg", OMP_NUM_THREADS="1", OPENBLAS_NUM_THREADS="1",
                       MKL_NUM_THREADS="1", TMPDIR=str(attempt))
     # Pin the helper sources used by all six kernels to this submission.
-    nb = nbformat.read(ROOT / NOTEBOOK, as_version=4)
+    nb = nbformat.read(SOURCE / NOTEBOOK, as_version=4)
     chosen = [*range(1,10),13,14,15]
     cells = [nb.cells[i] for i in chosen]
     if "pace:closures-13" not in cells[-3].source or "pace:archive-15" not in cells[-1].source:
@@ -279,7 +304,7 @@ def _run_width(folder, idx, dest):
     if matrix_cell.source.count(assembly) != 1:
         raise ValueError("Unexpected matrix assembly cell")
     matrix_cell.source = matrix_cell.source.replace(assembly,
-        "    from gauss_flux_sweep import restore_matrices\n"
+        "    from slurm.gauss_flux_sweep import restore_matrices\n"
         f"    if not restore_matrices(globals(), {str(dest)!r}):\n"
         "        integrate_gauss(srd)\n        archive_dataset('shared', srd)")
     sixth, = [c for c in nb.cells if "pace:ngm6" in c.metadata.get("tags",[])]
@@ -291,22 +316,24 @@ def _run_width(folder, idx, dest):
         config.update({k:source_config[k] for k in ("Rayleigh","Prandtl") if k in source_config})
         cells = nb.cells[1:9 if legacy else 8]
         cells.append(nbformat.v4.new_code_cell(
-            "from gauss_flux_sweep import load_saved\n"
+            "from slurm.gauss_flux_sweep import load_saved\n"
             f"with discovery_stage('saved-models'):\n    load_saved(globals(), {record!r})"))
         if record.get("fit_missing_ngm6"):
             cells.append(sixth)
     else:
         cells.append(sixth)
-    nb.cells = [nbformat.v4.new_code_cell(f"import sys\nsys.path.insert(0, {str(ROOT)!r})\nRUN_CONFIG = {config!r}")] + cells
+    nb.cells = [nbformat.v4.new_code_cell(
+        f"import sys\nsys.path[:0] = [{str(SOURCE)!r}, {str(ROOT)!r}]\n"
+        f"GAUSS_BATCH_SOURCE = {str(SOURCE)!r}\nRUN_CONFIG = {config!r}")] + cells
     nb.cells.append(nbformat.v4.new_code_cell(
-        "from gauss_flux_sweep import score\n"
+        "from slurm.gauss_flux_sweep import score\n"
         f"with discovery_stage('flux-width'):\n    score(globals(), {str(attempt)!r}, {idx})"))
     for cell in nb.cells:
         cell.outputs = []
         cell.execution_count = None
     try:
         NotebookClient(nb, timeout=None, kernel_name=os.environ.get("SPIDER_KERNEL","spider-gauss"),
-                       resources={"metadata":{"path":str(Path.cwd())}}).execute()
+                       resources={"metadata":{"path":str(ROOT)}}).execute()
     finally:
         nbformat.write(nb, attempt / "executed.ipynb")
     (attempt / "COMPLETE").touch(exist_ok=False)
@@ -330,7 +357,7 @@ def restore_matrices(ns, width_dir):
                 or provenance["pyspider"]["python_sources"] != ns["PYSPIDER_IDENTITY"]["python_sources"]):
             continue
         previous_cells = _json(run/"sources"/NOTEBOOK)["cells"]
-        current_cells = _json(ROOT/NOTEBOOK)["cells"]
+        current_cells = _json(SOURCE/NOTEBOOK)["cells"]
         if any(previous_cells[i]["source"] != current_cells[i]["source"] for i in range(4,10)):
             continue
         record = _json(meta)
@@ -381,7 +408,7 @@ def export_predictors(ns):
 
 
 def load_saved(ns, record):
-    from gauss_flux_figure2 import _coefficients
+    from .gauss_flux_figure2 import _coefficients
     run = Path(record["run"])
     provenance = _json(next(run.glob("provenance_*/provenance_*.json")))
     identity = _json(returned_file(run,"pace_setup-4_*/data_*.json"))["archive"]
@@ -440,7 +467,7 @@ def score(ns, destination, idx):
     dt = np.diff(times)
     time_weights = np.r_[dt[0], dt[:-1]+dt[1:], dt[-1]] / (2*dt.sum())
     if not plan.get("single"):
-        with np.load(Path.cwd() / f"rundata/sources/width_{idx:03d}/source_flux_moments.npz") as ref:
+        with np.load(reference_directory(folder) / f"sources/width_{idx:03d}/source_flux_moments.npz") as ref:
             np.testing.assert_allclose(times, ref["t"], rtol=1e-12, atol=1e-14)
             np.testing.assert_allclose(time_weights, ref["time_weights"])
     candidates, plans = {}, {}

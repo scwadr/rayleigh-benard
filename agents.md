@@ -10,5 +10,31 @@
   in notebook cells; save unique archives of candidates, errors, settings, data
   identity, source/package snapshots, and simulation parameters. Never overwrite
   prior archives or mislabel inferred provenance/training fits as validated.
-- Keep only the Gauss preprocessing/recovery and Copy2 notebooks. Keep generated
-  artifacts out of commits. See `README.md` and `docs/sweeps.md` for workflows.
+- Keep the Gauss preprocessing notebook and the two Copy2 discovery notebooks as
+  source. Clear execution outputs and counts before committing notebooks.
+- Keep source code, workflow configuration, and documentation in Git. Store
+  all research materials on PACE scratch, including papers, reference exports,
+  inputs, snapshots, checkpoints, executed notebooks, metrics, plots, archives,
+  logs, and caches. Record scratch paths and the source commit in run metadata.
+  Use a unique directory per run and preserve earlier archives.
+
+On PACE, create the scratch directories before submission:
+
+```bash
+export RB_SCRATCH=/storage/scratch1/2/ashelestov3/rayleigh-benard
+mkdir -p "$RB_SCRATCH"/{runs,reference,materials,gauss-discovery}
+export RB_DATA="$(mktemp -d "$RB_SCRATCH/runs/run_XXXXXXXX")"
+export SPIDER_ARCHIVES="$RB_SCRATCH/gauss-discovery"
+mkdir -p "$RB_DATA"/{logs,preprocessed,tmp,cache}
+export TMPDIR="$RB_DATA/tmp" XDG_CACHE_HOME="$RB_DATA/cache"
+git rev-parse HEAD > "$RB_DATA/repository-commit.txt"
+```
+
+Copy existing papers or other research materials using
+`scp /path/to/material user@your-pace-login:/absolute/scratch/path/materials/`
+or copy them directly on PACE. Verify the copy before removing the original.
+Point workflow inputs and outputs to scratch with the settings in
+[README.md](README.md), [docs/gauss.md](docs/gauss.md),
+[docs/sweeps.md](docs/sweeps.md), and [docs/dedalus.md](docs/dedalus.md).
+Pass `sbatch --output="$RB_DATA/logs/%x-%j.out"` when submitting a standalone
+job. The sweep launchers direct their own logs to scratch.

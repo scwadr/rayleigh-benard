@@ -2,8 +2,7 @@
 Dedalus script simulating 2D horizontally-periodic Rayleigh-Benard convection.
 This script demonstrates solving a 2D Cartesian initial value problem. It can
 be ran serially or in parallel, and uses the built-in analysis framework to save
-data snapshots to HDF5 files. The `plot_snapshots.py` script can be used to
-produce plots from the saved data. It should take about 5 cpu-minutes to run.
+data snapshots to HDF5 files.
 
 The problem is non-dimensionalized using the box height and freefall time, so
 the resulting thermal diffusivity and viscosity are related to the Prandtl
@@ -18,9 +17,8 @@ one tau term each on auxiliary first-order gradient variables and the others in
 the PDE, and lifting them all to the first derivative basis. This formulation puts
 a tau term in the divergence constraint, as required for this geometry.
 
-To run and plot using e.g. 4 processes:
+To run using 4 processes:
     $ mpiexec -n 64 python3 rayleigh_benard-condition_setup.py
-    $ mpiexec -n 64 python3 plot_snapshots.py snapshots/*.h5
 """
 
 import numpy as np

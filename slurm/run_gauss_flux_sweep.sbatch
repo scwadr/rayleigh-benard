@@ -19,4 +19,7 @@ export MPLBACKEND=Agg PYTHONUNBUFFERED=1
 cache="$runtime/cache_${SLURM_JOB_ID}_${SLURM_ARRAY_TASK_ID:-collect}"
 mkdir -p "$cache"
 export XDG_CACHE_HOME="$cache" MPLCONFIGDIR="$cache/matplotlib" TMPDIR="$cache"
-srun --ntasks=1 python -u "$runtime/gauss_flux_sweep.py" "$action" "$folder"
+export PYTHONPYCACHEPREFIX="$cache/pycache"
+export GAUSS_REPO_ROOT="$PWD"
+cd "$runtime"
+srun --ntasks=1 python -u -m slurm.gauss_flux_sweep "$action" "$folder"

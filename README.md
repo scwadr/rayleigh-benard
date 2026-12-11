@@ -6,8 +6,7 @@ root, not from `slurm/`.
 
 | Pipeline | Preprocessing | Recovery | Package |
 | --- | --- | --- | --- |
-| Native Gauss (uninterpolated input) | `prepare-numpy-files-chebyshev-gauss.ipynb` | `COnvection-FILTER-Chebyshev-Gauss.ipynb` | Installed, pinned `PySPIDER` |
-| Native Gauss, Copy2 discovery port | Same Gauss preprocessing | `COnvection-FILTER-Copy2-Chebyshev-Gauss.ipynb` | Same installed, pinned `PySPIDER` |
+| Native Gauss | `prepare-numpy-files-chebyshev-gauss.ipynb` | `COnvection-FILTER-Copy2-Chebyshev-Gauss.ipynb` | Same installed, pinned `PySPIDER` |
 | Interpolated uniform grid | `prepare-numpy-files-interpolate.py` | `COnvection-FILTER-Copy2.ipynb` | Same installed, pinned `PySPIDER` |
 
 Gauss preprocessing preserves the original vertical samples; its filtering
@@ -21,7 +20,6 @@ Detailed guides live in `docs/`:
 
 - [Gauss recovery and Copy2 discovery port](docs/gauss.md)
 - [Copy2 sweeps and archive validation](docs/sweeps.md)
-- [Model comparison and stress diagnostics](docs/diagnostics.md)
 - [Full-resolution Dedalus restart test and DNS/NGM workflow](docs/dedalus.md#full-resolution-unfiltered-restart-on-pace)
 
 ## 1. Get the repository and choose storage
@@ -102,9 +100,7 @@ shared requirements file. The external package remains unmodified.
 
 The separate [tagged Gauss discovery notebook](docs/gauss.md)
 ports Copy2's homogeneous, general closure, exploratory forced-target and optional
-baseline/residual searches to explicit Gauss coordinates and quadrature. Its
-numerical validation remains PACE-only and pending. The original notebooks are
-unchanged; Copy2's uniform-grid flux/sweep runner is not a Gauss analysis runner.
+baseline/residual searches to explicit Gauss coordinates and quadrature. Numerical validation runs on PACE. Each grid has its own sweep runner in `slurm/`.
 Use the preprocessor appropriate to each notebook.
 
 ## 3. Generate the common data
@@ -131,10 +127,11 @@ or output cadence, update the stabilization input to the actual checkpoint
 produced rather than assuming `_s51.h5`.
 
 ```bash
-sbatch slurm/paper-test/run_convection.sbatch
+mkdir -p "$RB_DATA/logs"
+sbatch --output="$RB_DATA/logs/%x-%j.out" slurm/paper-test/run_convection.sbatch
 squeue -u "$USER"
 # Replace JOBID with the ID printed by sbatch.
-tail -f rb_convection-JOBID-full.out
+tail -f "$RB_DATA/logs/rb_convection-JOBID.out"
 ```
 
 The launcher runs all three stages sequentially, stopping on a failed command.
@@ -160,70 +157,23 @@ and recovery. The Gauss preprocessor checks nodes on `z_interval=(0.0, 1.0)`.
 
 ## 4. Native Gauss (uninterpolated input)
 
-### Required notebook configuration
-
-Both notebooks now use the shared package selector; no account-specific
-checkout assignment needs removal. Gauss's scientific cells remain unchanged.
-Its domain-setup cell still contains the session-specific line:
-
-```python
-ndomains = 32 #int(os.environ.get("SPIDER_TEST_NDOMAINS", "256"))
-```
-
-Before using environment-variable domain counts below, replace that line with
-`ndomains = int(os.environ.get("SPIDER_TEST_NDOMAINS", "256"))`. Otherwise every
-run uses 32 domains. This is configuration for your run, not a change to Copy2.
-
-### Preprocess and inspect diagnostics
+From the repository root, set scratch paths and submit the tagged Gauss discovery notebook.
+Skip `SPIDER_PREPROCESS=1` when the Gauss NPZ already exists.
 
 ```bash
-unset SPIDER_CHECKOUT
-export SPIDER_CONDA_ENV=SPIDER
 export SPIDER_SOURCE="$RB_DATA/snaps_paper/snaps_paper_s1.h5"
 export SPIDER_DATA="$RB_DATA/preprocessed/gauss.npz"
 export SPIDER_ARCHIVES="$RB_DATA/archives/gauss"
-export SPIDER_FILTER_DX=50
-SPIDER_PREPROCESS=1 SPIDER_DIAGNOSTIC_ONLY=1 SPIDER_TEST_NDOMAINS=32 \
-  sbatch --export=ALL slurm/paper-test/run_gauss_recovery.sbatch
+mkdir -p "$SPIDER_ARCHIVES" "$(dirname "$SPIDER_DATA")"
+SPIDER_PREPROCESS=1 sbatch --output="$SPIDER_ARCHIVES/%x-%j.out" \
+  slurm/paper-test/run_gauss_discovery.sbatch
 ```
 
-The launcher executes preprocessing followed by recovery diagnostics. The NPZ
-writer refuses to overwrite `SPIDER_DATA`; choose a new filename to regenerate,
-or skip preprocessing when reusing it. Create its parent directory first.
-The archives directory is created automatically.
-
-The launcher requests one process, four CPUs, 512 GB, and 12 hours. These are
-starting estimates, not measured requirements. Matrix assembly is serial to
-avoid forking after JAX initializes threads; leave `SPIDER_TEST_PARALLEL=0`.
-
-### Recover equations from prepared data
-
-After checking diagnostics, submit regression without preprocessing:
-
-```bash
-SPIDER_PREPROCESS=0 SPIDER_DIAGNOSTIC_ONLY=0 SPIDER_TEST_NDOMAINS=256 SPIDER_SEED=1 \
-  sbatch --export=ALL slurm/paper-test/run_gauss_recovery.sbatch
-```
-
-`SPIDER_FILTER_DX` is the filter width in horizontal grid spacings;
-`SPIDER_SEED` controls sampling. Match the notebook's Rayleigh and Prandtl values
-to your simulation. Each job reloads data and builds its matrices.
-
-Results:
-
-- `rb_gauss-JOBID.out`: Slurm output in the submission directory.
-- `executed-notebooks/JOBID/`: executed notebooks and their output.
-- `$SPIDER_ARCHIVES/<timestamp-and-UUID>/`: source/environment records, matrices,
-  terms, filter checks, prescribed-momentum residual, and regression candidates.
-  Inspect `complete.json`, `known-momentum.json`, and `matrix-diagnostics.json`.
-  A diagnostic-only completion is not a regression result.
-
-See [docs/gauss.md](docs/gauss.md) for interpretation and retries.
-The source-override edits above also apply when following that guide.
+See [docs/gauss.md](docs/gauss.md) for the matched-width sweep and scratch reference.
 
 ## 5. Interpolated uniform-grid pipeline (current Copy2)
 
-Use main's tagged-cell runner, `run_filter_sweep.py`. It preserves general tau/phi
+Use the tagged-cell runner, `slurm/run_filter_sweep.py`. It preserves general tau/phi
 discovery, prescribed gradient/Hessian benchmarks, flux analysis, and immutable
 archives. Do not use numbered cell selections from the older feature notebook.
 
@@ -246,7 +196,7 @@ velocity-component swaps for the existing data convention.
 
 The sweep intentionally restricts data, caches and output to its configured
 scratch root. For another account, replace `/storage/scratch1/2/ashelestov3`
-consistently in `run_filter_sweep.py`, `slurm/submit_filter_workflow.sh`,
+consistently in `slurm/run_filter_sweep.py`, `slurm/submit_filter_workflow.sh`,
 `slurm/measure_li.sbatch`, `slurm/run_filter_sweep.sbatch`, and
 `slurm/plot_filter_sweep.sbatch`, including the path-validation patterns and
 default log paths. Merely exporting a path outside that root is rejected.
@@ -335,40 +285,6 @@ bash slurm/submit_filter_workflow.sh plot \
 Add `--verify-only` for archive checks without plotting. The full directory map,
 failure handling, and commands are in [docs/sweeps.md](docs/sweeps.md).
 
-### Field snapshots at the figure-analysis filter widths
-
-On a PACE compute node in the analysis environment, use the same completed
-`scale_plan.json` as the figure comparison:
-
-```bash
-python scripts/plot_filtered_snapshot.py --scale-plan "${PLAN:?Set PLAN to the completed scale_plan.json}" \
-  --time-index 50 --field buoyancy --output-root "${RB_DATA:?Set RB_DATA to your scratch run directory}/field-plots"
-```
-
-This saves one PNG per planned width and an unfiltered PNG, all with the same
-color limits, in a unique output directory. `--time-index` is the absolute,
-zero-based index in the preprocessed NPZ and must lie inside the plan's time
-window. The input path, widths, and alpha come from the plan; support-limited
-widths are preserved. Unfiltered means the interpolated Copy2 input, before
-Gaussian filtering, rather than the original Dedalus grid.
-
-Choose `--field buoyancy`, `pressure`, `vorticity`, `u` (horizontal velocity), or
-`v` (vertical velocity). Velocity keys follow Copy2's component swap. Optional
-`--clim MIN MAX`, `--cmap RdBu_r`, and `--dpi 200` control rendering. The default
-color range comes from the unfiltered frame. The script loads the filter
-function definitions directly from Copy2, including its existing edge padding
-and trimming/fallback behavior; it performs no regression. It extracts just the
-chosen NPZ field to temporary scratch storage before memory-mapping one frame,
-so allow disk space for that field's full uncompressed trajectory. Temporary
-data are removed afterward. Outputs include the plan, filter source, plotting
-script, and a metadata manifest; `COMPLETE` is written only after success.
-Rendering and numerical agreement still require validation on PACE.
-
-For a direct one-timestep comparison of definition-based stress and energy
-transfer against NGM4/P2/P3 at every figure-analysis width, see
-[docs/diagnostics.md](docs/diagnostics.md). It includes field/error PNGs,
-full arrays, instantaneous scores, and a derivative-convention sensitivity check.
-
 ### Reuse after consolidation
 
 `--reuse-runs` remains available for completed fits with the **same pinned
@@ -386,10 +302,7 @@ compatibility alone does not establish identical fitted coefficients.
 
 ## 6. Monitor and preserve results
 
-For the experimental NGM2/NGM4 a posteriori integration design and a PACE-only
-analytic Dedalus operator check, see
-[docs/dedalus.md](docs/dedalus.md). The operator prototype does
-not yet provide a complete LES driver or a validated wall-filter treatment.
+For the full-resolution a posteriori DNS/NGM workflow, see [docs/dedalus.md](docs/dedalus.md).
 
 Monitor with `squeue -u "$USER"` and inspect job logs afterward. On failure, read
 the traceback or Slurm resource error before resubmitting; partial notebook
@@ -397,7 +310,6 @@ output does not establish successful recovery. Keep simulation configuration
 and the checkpoint chain with your snapshots. Record `git rev-parse HEAD` and
 any source edits used for each run.
 
-Logs, executed notebooks, and `run-archives/` are ignored by Git. Archive external
-data separately according to your allocation's retention policy. A successful
+Store data, logs, plots and executed notebooks on scratch. See [agents.md](agents.md) for the directory convention and archival commands. A successful
 PACE run was reported on October 17, 2026; the fresh-environment recipes above
 have not been executed in the local development environment.

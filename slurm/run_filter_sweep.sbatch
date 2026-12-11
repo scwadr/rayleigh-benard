@@ -15,10 +15,10 @@
 set -euo pipefail
 SCRATCH_ROOT=/storage/scratch1/2/ashelestov3
 REPO_ROOT="${REPO_ROOT:-$SLURM_SUBMIT_DIR}"
-while [[ "$REPO_ROOT" != / && ! -f "$REPO_ROOT/run_filter_sweep.py" ]]; do
+while [[ "$REPO_ROOT" != / && ! -f "$REPO_ROOT/slurm/run_filter_sweep.py" ]]; do
     REPO_ROOT="$(dirname "$REPO_ROOT")"
 done
-[[ -f "$REPO_ROOT/run_filter_sweep.py" ]] || { echo 'Cannot find run_filter_sweep.py' >&2; exit 1; }
+[[ -f "$REPO_ROOT/slurm/run_filter_sweep.py" ]] || { echo 'Cannot find run_filter_sweep.py' >&2; exit 1; }
 REPO_ROOT="$(realpath "$REPO_ROOT")"
 
 # Preserve explicit path overrides, but require all data and outputs on scratch.
@@ -89,7 +89,7 @@ if [[ -n "$scale_plan" ]]; then
 else
     echo "Job $SLURM_JOB_ID task $task: Delta/dx=${scales[$task]}, workers=$SLURM_CPUS_PER_TASK"
 fi
-srun --ntasks=1 python -u "$REPO_ROOT/run_filter_sweep.py" \
+srun --ntasks=1 python -u "$REPO_ROOT/slurm/run_filter_sweep.py" \
     --workers "$SLURM_CPUS_PER_TASK" --flux-workers "$SLURM_CPUS_PER_TASK" \
     "${runner_args[@]}" \
     "${scale_args[@]}" --data-path "$data_path" --output-root "$sweep_root"

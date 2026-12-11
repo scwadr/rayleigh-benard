@@ -27,6 +27,11 @@ export PYTHONPYCACHEPREFIX="$GAUSS_EXECUTION_DIR/pycache"
 export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 NUMEXPR_NUM_THREADS=1
 export MPLBACKEND=Agg
 echo "Execution archive: $GAUSS_EXECUTION_DIR"
+if [[ "${SPIDER_PREPROCESS:-0}" == 1 ]]; then
+    python -m nbconvert --to notebook --execute prepare-numpy-files-chebyshev-gauss.ipynb \
+        --ExecutePreprocessor.timeout=-1 --ExecutePreprocessor.kernel_name="${SPIDER_KERNEL:-spider-gauss}" \
+        --output-dir="$GAUSS_EXECUTION_DIR"
+fi
 # Orchestration only: discovery and scientific archiving remain notebook cells.
 python - <<'PY'
 import os

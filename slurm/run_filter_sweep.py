@@ -19,6 +19,9 @@ import time
 import traceback
 from uuid import uuid4
 
+# Slurm also executes this file directly from the scratch working directory.
+REPO_ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPO_ROOT))
 from pyspider_runtime import snapshot_pyspider
 
 SCRATCH_ROOT = Path('/storage/scratch1/2/ashelestov3')
@@ -59,7 +62,7 @@ def scratch_working_copy(root, source):
     work = scratch_path(root) / 'runtime' / 'work'
     work.mkdir(parents=True, exist_ok=False)
     files = [source / name for name in ('COnvection-FILTER-Copy2.ipynb',
-             'prepare-numpy-files-interpolate.py', 'run_filter_sweep.py',
+             'prepare-numpy-files-interpolate.py', 'slurm/run_filter_sweep.py',
              'pyspider_runtime.py', 'requirements-pyspider.txt')]
     files += list((source / 'dedalus' / 'paper-test').glob('*.py'))
     files += list((source / 'slurm').glob('*.sbatch'))
@@ -157,7 +160,7 @@ def apply_scale_plan(args):
 
 def measure_li(args):
     """Execute only the source parser and the notebook integral-scale cell."""
-    repo = Path(__file__).resolve().parent
+    repo = REPO_ROOT
     output = scratch_path(args.output_root)
     data = scratch_path(args.data_path)
     if not data.is_file():
@@ -192,7 +195,7 @@ def measure_li(args):
 def compare_runs(args):
     """Execute only the notebook's archive-comparison plotting cell."""
     root = str(scratch_path(args.compare_runs))
-    repo = Path(__file__).resolve().parent
+    repo = REPO_ROOT
     repo = scratch_working_copy(Path(root) / ('comparison_runtime_' + uuid4().hex[:8]), repo)
     os.environ['MPLBACKEND'] = 'Agg'
     notebook_path = repo / 'COnvection-FILTER-Copy2.ipynb'
@@ -233,7 +236,7 @@ def run_notebook(args):
             raise ValueError(f'{name} must be positive')
     if args.time_start < 0 or (args.time_stop is not None and args.time_stop <= args.time_start):
         raise ValueError('Invalid time window')
-    repo = Path(__file__).resolve().parent
+    repo = REPO_ROOT
     # Resolve input paths before switching to the isolated scratch working copy.
     output_root = scratch_path(args.output_root)
     data_path = str(scratch_path(args.data_path))

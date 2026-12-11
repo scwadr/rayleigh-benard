@@ -1,12 +1,13 @@
 """Pointwise Figure 2 checks for a live Copy2-Gauss kernel on PACE.
 
-    from gauss_flux_figure2 import plot_flux
+    from slurm.gauss_flux_figure2 import plot_flux
     output = plot_flux(globals())  # submit the matched-width PACE sweep
 """
 
 import csv
 import json
 import math
+import os
 import shutil
 from pathlib import Path
 from uuid import uuid4
@@ -19,7 +20,8 @@ from scipy.sparse import csr_matrix
 MODELS = ("NGM2", "NGM4", "Interpolated fit", "Gauss fit")
 TARGETS = ("tau", "phi")
 METRICS = ("closure_accuracy_A", "flux_accuracy_A", "mean_flux_ratio")
-UNIFORM_RUN = Path.home() / "convection/thesis_runs/20261009T163805.093533Z_1c0c01d7"
+UNIFORM_RUN = Path(os.environ.get("GAUSS_INTERPOLATED_RUN",
+    "/storage/scratch1/2/ashelestov3/rayleigh-benard/thesis_runs/20261009T163805.093533Z_1c0c01d7"))
 UNIFORM_FLUX = UNIFORM_RUN / "flux_20261009T183149.373380Z_0765d210"
 UNIFORM_FIGURE = Path("/storage/scratch1/2/ashelestov3/rayleigh-benard/flux_analysis/"
                       "figure2_count_20261009T184836.997927Z_935aa43a")
@@ -164,7 +166,7 @@ def _tile(ns, it, start, stop, operators, weights, coeffs, snapshot):
 
 def plot_flux(ns):
     """Submit the Figure 2 scale sweep independently of this kernel."""
-    from gauss_flux_sweep import submit
+    from .gauss_flux_sweep import submit
     return submit(Path(ns["run_dir"]), ns["archive_path"])
 
 

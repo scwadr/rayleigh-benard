@@ -7,3 +7,12 @@ __pycache__/
 *.pyc
 # Cluster output belongs with the run archives.
 *.out
+/rundata/
+*.png
+*.pdf
+*.svg
+*.npz
+*.npy
+*.h5
+*.hdf5
+*.tar.gz

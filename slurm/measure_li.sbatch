@@ -12,10 +12,10 @@
 
 set -euo pipefail
 REPO_ROOT="${REPO_ROOT:-$SLURM_SUBMIT_DIR}"
-while [[ "$REPO_ROOT" != / && ! -f "$REPO_ROOT/run_filter_sweep.py" ]]; do
+while [[ "$REPO_ROOT" != / && ! -f "$REPO_ROOT/slurm/run_filter_sweep.py" ]]; do
     REPO_ROOT="$(dirname "$REPO_ROOT")"
 done
-[[ -f "$REPO_ROOT/run_filter_sweep.py" ]] || { echo 'Cannot find run_filter_sweep.py' >&2; exit 1; }
+[[ -f "$REPO_ROOT/slurm/run_filter_sweep.py" ]] || { echo 'Cannot find run_filter_sweep.py' >&2; exit 1; }
 REPO_ROOT="$(realpath "$REPO_ROOT")"
 runtime="${WORKFLOW_RUNTIME_ROOT:-/storage/scratch1/2/ashelestov3/rayleigh-benard/li_runtime}/$SLURM_JOB_ID"
 runtime="$(realpath -m "$runtime")"
@@ -34,4 +34,4 @@ cd "$runtime"
 module load anaconda3
 source activate "${SPIDER_ENV:-SPIDER}"
 cd "$runtime"
-srun --ntasks=1 python -u "$REPO_ROOT/run_filter_sweep.py" --measure-li --workers "$SLURM_CPUS_PER_TASK" "$@"
+srun --ntasks=1 python -u "$REPO_ROOT/slurm/run_filter_sweep.py" --measure-li --workers "$SLURM_CPUS_PER_TASK" "$@"

@@ -228,64 +228,6 @@ divergences, and Pi diagnostics. It supports independent `none`, `ngm2`, and
 `ngm4` choices for momentum and buoyancy. It does not modify the production DNS,
 initialize a coarse state, implement a wall filter, or launch an LES.
 
-The first executable step is an operator check on PACE, from the repository root:
-
-```bash
-sbatch slurm/verify_ngm_operators.sbatch
-```
-
-It uses `dedalus3`, not the SPIDER environment, and saves a unique directory under
-`/storage/scratch1/2/ashelestov3/ngm-verification/`. The check constructs analytic
-divergence-free, impermeable, stress-free velocity and fixed-wall buoyancy on a
-32-by-32 Fourier/Chebyshev grid. Closed-form derivatives through third order
-independently check all stress/flux components, negative divergences, mixed
-Hessian multiplicity, and transfer signs. Reusing the same expressions after
-changing the velocity tests that they track live fields. Coupled, uncoupled,
-and zero-closure cases are included. This checks operators, not RK integration,
-LES stability, wall-filter commutation, or agreement with filtered DNS.
-
-### Run the time-stepping pilot on PACE
-
-From the repository root submit the three independent trajectories together.
-
-```bash
-job=$(sbatch --parsable slurm/run_ngm_pilot.sbatch)
-job=${job%%;*}
-sacct -j "$job" -X --format=JobID,State,ExitCode,Elapsed
-```
-
-Array indices 0, 1 and 2 evolve the coarse baseline, NGM2 and NGM4 respectively.
-The job loads Anaconda and activates `dedalus3`. The driver advances both
-momentum and buoyancy using RK443 on a 512-by-256 grid with dealiasing 2.
-The default 100 steps of size 1e-5 cover 0.001 free-fall time units. Every
-member starts from the same analytic convection roll with stress-free,
-impermeable walls and a fixed-wall buoyancy perturbation. This short run
-exercises feedback. A turbulent DNS comparison requires a separately prepared
-common initial state and synchronized references.
-
-After all three elements finish, look for three COMPLETED states, zero exit
-codes and a completion line in each log.
-
-```bash
-scratch=/storage/scratch1/2/ashelestov3
-grep -H 'NGM pilot COMPLETE' "$scratch"/rb_ngm_pilot-"${job}"_*.out
-```
-
-Each completion line identifies a fresh run directory. It contains the settings,
-driver and closure sources, HDF5 snapshots (including kinetic energy, volume
-Nusselt number, divergence and active closure terms), a final full-state
-checkpoint, and a `COMPLETE` file recording the final time and step count.
-The driver checks all state fields for finite values at the output cadence and
-after the final step. Compare model trajectories at matching physical times.
-
-For a timestep sensitivity run with the same duration use
-`sbatch slurm/run_ngm_pilot.sbatch --dt 5e-6 --steps 200 --save-every 20`.
-For a prepared initial state pass `--checkpoint /absolute/path/to/state_s1.h5
---index -1` to the batch script. Supply a full scale-one Dedalus checkpoint on
-the pilot grid with the same geometry and boundary conditions. The index selects
-a write within the file. Prepare the DNS filter and constrained projection
-separately before using this option for a DNS comparison.
-
 ### Suggested coarse-grid pilot matrix
 
 Use the existing physical width `Delta = 0.03712011342456736` (the archived
@@ -448,7 +390,7 @@ condition is required when it remains an expression of u and b.
 
 ## Exporting P1-P3 faithfully
 
-Use the selected IDs in `rundata/metrics.csv` and the corresponding
+Use the selected IDs in `metrics.csv` in the archived interpolated comparison and the corresponding
 `discovery_bundle.closure_models` in `sources/width_NNN/source_flux.json`.
 Use `rhs_coefficients`, whose signs already solve for the target, rather than
 copying signs from the printed homogeneous equation. Only nonzero terms are
